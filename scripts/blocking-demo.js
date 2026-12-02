@@ -1,6 +1,6 @@
-// Shows that synchronous CPU work freezes the whole server, not just one request.
-// Run: node scripts/blocking-demo.js
-// Then: curl localhost:3001/slow & curl localhost:3001/fast
+// Muestra que el trabajo síncrono de CPU congela todo el servidor, no solo un request.
+// Correr: node scripts/blocking-demo.js
+// Después: curl localhost:3001/slow & curl localhost:3001/fast
 import { createServer } from 'node:http';
 
 const PORT = 3001;
@@ -10,9 +10,9 @@ const server = createServer((req, res) => {
   const start = Date.now();
 
   if (req.url === '/slow') {
-    // Busy loop: keeps the single JS thread occupied, so the event loop can't
-    // pick up any other request until this finishes. Using the clock instead of
-    // a fixed iteration count makes it take ~3s on any machine.
+    // Busy loop: mantiene ocupado el único hilo de JS, así que el event loop no puede
+    // tomar ningún otro request hasta que termine. Usar el reloj en vez de una cantidad
+    // fija de vueltas hace que tarde ~3 s en cualquier máquina.
     let iterations = 0;
     for (const end = start + SLOW_MS; Date.now() < end; ) {
       iterations++;

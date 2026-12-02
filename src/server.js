@@ -1,6 +1,6 @@
 import app from './app.js';
 
-// Fallback keeps `node src/server.js` working even without a .env file.
+// El valor por defecto permite correr `node src/server.js` aunque no haya .env.
 const PORT = Number(process.env.PORT) || 3000;
 
 app.listen(PORT, () => {
