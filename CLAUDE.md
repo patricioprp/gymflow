@@ -28,7 +28,8 @@ a senior. Cada prompt indica un **NIVEL** (Junior, Semi-senior o Senior) y un **
 - Todo lo que haga falta lo hacés vos: datos de prueba, archivos CSV, seeds, configuración, levantar
   Docker, migraciones. El usuario no tiene que crear nada a mano. Si algo requiere una cuenta o
   credencial del usuario, dejá todo preparado y explicale qué falta.
-- Código, nombres y comentarios en inglés. Explicaciones al usuario en español rioplatense (con "vos").
+- Código y nombres en inglés. Comentarios del código y explicaciones al usuario en español rioplatense
+  (con "vos").
 - Los comentarios del código explican el **por qué**, no repiten lo que el código dice.
 
 ## Al terminar cada prompt (obligatorio)
