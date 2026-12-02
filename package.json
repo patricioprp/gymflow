@@ -1,0 +1,12 @@
+{
+  "name": "gymflow",
+  "version": "1.0.0",
+  "description": "API for gyms: daily training sheets based on student profile and RPE",
+  "scripts": {},
+  "license": "ISC",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "private": true
+}
