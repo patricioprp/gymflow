@@ -2,11 +2,17 @@
   "name": "gymflow",
   "version": "1.0.0",
   "description": "API for gyms: daily training sheets based on student profile and RPE",
-  "scripts": {},
+  "scripts": {
+    "dev": "node --watch --env-file=.env src/server.js",
+    "start": "node --env-file=.env src/server.js"
+  },
   "license": "ISC",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
-  "private": true
+  "private": true,
+  "dependencies": {
+    "express": "^5.3.0"
+  }
 }
