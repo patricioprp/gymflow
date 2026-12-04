@@ -4,7 +4,8 @@
   "description": "API for gyms: daily training sheets based on student profile and RPE",
   "scripts": {
     "dev": "node --watch --env-file=.env src/server.js",
-    "start": "node --env-file=.env src/server.js"
+    "start": "node --env-file=.env src/server.js",
+    "db:up": "docker compose up -d --wait"
   },
   "license": "ISC",
   "type": "module",

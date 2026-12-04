@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: gymflow-postgres
+    environment:
+      # Credenciales solo para desarrollo local; en producción vienen de un gestor de secretos.
+      POSTGRES_USER: gymflow
+      POSTGRES_PASSWORD: gymflow
+      POSTGRES_DB: gymflow
+    ports:
+      - "5432:5432"
+    volumes:
+      # Volumen con nombre: los datos sobreviven a `docker compose down` (no a `down -v`).
+      - gymflow-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # "Contenedor arriba" no significa "Postgres acepta conexiones"; pg_isready lo confirma.
+      test: ["CMD-SHELL", "pg_isready -U gymflow -d gymflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  gymflow-pgdata:
