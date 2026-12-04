@@ -1,0 +1,30 @@
+// Fuente de verdad del modelo de datos. A partir de este archivo Prisma genera
+// las migraciones SQL y el cliente que usamos desde el código.
+
+generator client {
+  provider = "prisma-client"
+  // El cliente se genera dentro del proyecto (y no en node_modules) desde Prisma 7.
+  output   = "../src/generated/prisma"
+  // Proyecto ESM: el código generado tiene que usar import/export.
+  moduleFormat = "esm"
+}
+
+// La URL de conexión vive en prisma.config.js, no acá.
+datasource db {
+  provider = "postgresql"
+}
+
+model Exercise {
+  id          String   @id @default(uuid()) @db.Uuid
+  // @unique crea un índice único en la base: es Postgres el que garantiza que no
+  // haya dos ejercicios con el mismo nombre, aunque lleguen dos requests a la vez.
+  name        String   @unique
+  // String y no enum a propósito (lo pide el prompt): los valores válidos se
+  // validan en la ruta. legs, chest, back, shoulders, arms, core, full_body.
+  muscleGroup String   @map("muscle_group")
+  equipment   String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // En Postgres las tablas y columnas van en snake_case; en JS, camelCase.
+  @@map("exercises")
+}
