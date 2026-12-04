@@ -1,5 +1,6 @@
 import express from 'express';
 import healthRouter from './routes/health.js';
+import exercisesRouter from './routes/exercises.js';
 
 const app = express();
 
@@ -17,7 +18,11 @@ app.use((req, res, next) => {
   next();
 });
 
+// Parsea los bodies JSON y los deja en req.body. Sin esto, req.body es undefined.
+app.use(express.json());
+
 app.use(healthRouter);
+app.use('/exercises', exercisesRouter);
 
 // El comodín tiene que ir último: Express ejecuta los handlers en el orden en que
 // se registran, así que esto solo corre si ninguna ruta de arriba respondió. Un

@@ -1,0 +1,93 @@
+# Requests de ejemplo para la extensión REST Client de VS Code.
+# Hacé click en "Send Request" arriba de cada bloque. Requiere `npm run db:up` y `npm run dev`.
+
+@baseUrl = http://localhost:3000
+@missingId = 00000000-0000-0000-0000-000000000000
+
+### Health check
+GET {{baseUrl}}/health
+
+### Listar todos los ejercicios
+GET {{baseUrl}}/exercises
+
+### Filtrar por grupo muscular
+GET {{baseUrl}}/exercises?muscleGroup=legs
+
+### ERROR 400: grupo muscular inválido
+GET {{baseUrl}}/exercises?muscleGroup=glutes
+
+### Crear un ejercicio (201). Guardamos la respuesta con nombre para reusar el id.
+# @name created
+POST {{baseUrl}}/exercises
+Content-Type: application/json
+
+{
+  "name": "Remo con banda elástica",
+  "muscleGroup": "back",
+  "equipment": "Banda elástica"
+}
+
+### Obtener por id (200) — usa el id del request "created"
+GET {{baseUrl}}/exercises/{{created.response.body.$.id}}
+
+### Actualizar parcialmente (200): equipment null borra el equipamiento
+PATCH {{baseUrl}}/exercises/{{created.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "muscleGroup": "arms",
+  "equipment": null
+}
+
+### Borrar (204, sin cuerpo)
+DELETE {{baseUrl}}/exercises/{{created.response.body.$.id}}
+
+### ERROR 409: nombre repetido (este ejercicio viene del seed)
+POST {{baseUrl}}/exercises
+Content-Type: application/json
+
+{
+  "name": "Sentadilla con barra",
+  "muscleGroup": "legs"
+}
+
+### ERROR 400: falta name
+POST {{baseUrl}}/exercises
+Content-Type: application/json
+
+{
+  "muscleGroup": "legs"
+}
+
+### ERROR 400: equipment con tipo incorrecto
+POST {{baseUrl}}/exercises
+Content-Type: application/json
+
+{
+  "name": "Ejercicio raro",
+  "muscleGroup": "core",
+  "equipment": 42
+}
+
+### ERROR 400: PATCH sin campos
+PATCH {{baseUrl}}/exercises/{{missingId}}
+Content-Type: application/json
+
+{}
+
+### ERROR 404: id con formato válido que no existe
+GET {{baseUrl}}/exercises/{{missingId}}
+
+### ERROR 404: id que ni siquiera es un UUID
+GET {{baseUrl}}/exercises/abc
+
+### ERROR 404: PATCH de un id inexistente
+PATCH {{baseUrl}}/exercises/{{missingId}}
+Content-Type: application/json
+
+{
+  "name": "No existe"
+}
+
+### ERROR 404: DELETE de un id inexistente
+DELETE {{baseUrl}}/exercises/{{missingId}}
