@@ -1,24 +1,141 @@
 # Requests de ejemplo para la extensión REST Client de VS Code.
-# Hacé click en "Send Request" arriba de cada bloque. Requiere `npm run db:up` y `npm run dev`.
+# Hacé click en "Send Request" arriba de cada bloque. Requiere `npm run db:up`, `npm run db:seed`
+# y `npm run dev`.
+#
+# Las rutas de ejercicios piden token: primero corré "Login como profesor" y "Login como alumno".
+# Las variables @coachToken y @studentToken toman el token de esas respuestas.
 
 @baseUrl = http://localhost:3000
 @missingId = 00000000-0000-0000-0000-000000000000
+@coachToken = {{loginCoach.response.body.$.token}}
+@studentToken = {{loginStudent.response.body.$.token}}
 
 ### Health check
 GET {{baseUrl}}/health
 
-### Listar todos los ejercicios
+# ───────────────────────── Auth ─────────────────────────
+
+### Registro (201). Cambiá el email si ya lo registraste (si no, 409).
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Nuevo Alumno",
+  "email": "Nuevo.Alumno@Example.com",
+  "password": "unaClaveLarga"
+}
+
+### Registro mandando "role": se ignora, siempre crea un STUDENT
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Pícaro",
+  "email": "picaro@example.com",
+  "password": "unaClaveLarga",
+  "role": "ADMIN"
+}
+
+### ERROR 400: contraseña de menos de 8 caracteres
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Corta",
+  "email": "corta@example.com",
+  "password": "1234567"
+}
+
+### ERROR 409: email ya registrado (viene del seed; mayúsculas no importan)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Repetido",
+  "email": "COACH1@gymflow.dev",
+  "password": "unaClaveLarga"
+}
+
+### Login como profesor (200, devuelve token)
+# @name loginCoach
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "coach1@gymflow.dev",
+  "password": "Gymflow123!"
+}
+
+### Login como alumno (200, devuelve token)
+# @name loginStudent
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "student1@gymflow.dev",
+  "password": "Gymflow123!"
+}
+
+### ERROR 401: contraseña incorrecta
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "coach1@gymflow.dev",
+  "password": "otraCosa123"
+}
+
+### ERROR 401: email inexistente (misma respuesta que contraseña incorrecta)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "nadie@gymflow.dev",
+  "password": "Gymflow123!"
+}
+
+### Usuario logueado (200)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{studentToken}}
+
+### ERROR 401: /auth/me sin token
+GET {{baseUrl}}/auth/me
+
+### ERROR 401: token adulterado
+GET {{baseUrl}}/auth/me
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiQURNSU4ifQ.firma-falsa
+
+# ─────────────────────── Ejercicios ───────────────────────
+
+### Listar todos los ejercicios (cualquier usuario logueado)
+GET {{baseUrl}}/exercises
+Authorization: Bearer {{studentToken}}
+
+### ERROR 401: listar sin token
 GET {{baseUrl}}/exercises
 
 ### Filtrar por grupo muscular
 GET {{baseUrl}}/exercises?muscleGroup=legs
+Authorization: Bearer {{studentToken}}
 
 ### ERROR 400: grupo muscular inválido
 GET {{baseUrl}}/exercises?muscleGroup=glutes
+Authorization: Bearer {{studentToken}}
 
-### Crear un ejercicio (201). Guardamos la respuesta con nombre para reusar el id.
+### ERROR 403: un alumno no puede crear ejercicios
+POST {{baseUrl}}/exercises
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{
+  "name": "Remo con banda elástica",
+  "muscleGroup": "back"
+}
+
+### Crear un ejercicio como profesor (201). Guardamos la respuesta para reusar el id.
 # @name created
 POST {{baseUrl}}/exercises
+Authorization: Bearer {{coachToken}}
 Content-Type: application/json
 
 {
@@ -29,9 +146,11 @@ Content-Type: application/json
 
 ### Obtener por id (200) — usa el id del request "created"
 GET {{baseUrl}}/exercises/{{created.response.body.$.id}}
+Authorization: Bearer {{studentToken}}
 
 ### Actualizar parcialmente (200): equipment null borra el equipamiento
 PATCH {{baseUrl}}/exercises/{{created.response.body.$.id}}
+Authorization: Bearer {{coachToken}}
 Content-Type: application/json
 
 {
@@ -41,9 +160,11 @@ Content-Type: application/json
 
 ### Borrar (204, sin cuerpo)
 DELETE {{baseUrl}}/exercises/{{created.response.body.$.id}}
+Authorization: Bearer {{coachToken}}
 
 ### ERROR 409: nombre repetido (este ejercicio viene del seed)
 POST {{baseUrl}}/exercises
+Authorization: Bearer {{coachToken}}
 Content-Type: application/json
 
 {
@@ -53,6 +174,7 @@ Content-Type: application/json
 
 ### ERROR 400: falta name
 POST {{baseUrl}}/exercises
+Authorization: Bearer {{coachToken}}
 Content-Type: application/json
 
 {
@@ -61,6 +183,7 @@ Content-Type: application/json
 
 ### ERROR 400: equipment con tipo incorrecto
 POST {{baseUrl}}/exercises
+Authorization: Bearer {{coachToken}}
 Content-Type: application/json
 
 {
@@ -71,18 +194,22 @@ Content-Type: application/json
 
 ### ERROR 400: PATCH sin campos
 PATCH {{baseUrl}}/exercises/{{missingId}}
+Authorization: Bearer {{coachToken}}
 Content-Type: application/json
 
 {}
 
 ### ERROR 404: id con formato válido que no existe
 GET {{baseUrl}}/exercises/{{missingId}}
+Authorization: Bearer {{studentToken}}
 
 ### ERROR 404: id que ni siquiera es un UUID
 GET {{baseUrl}}/exercises/abc
+Authorization: Bearer {{studentToken}}
 
 ### ERROR 404: PATCH de un id inexistente
 PATCH {{baseUrl}}/exercises/{{missingId}}
+Authorization: Bearer {{coachToken}}
 Content-Type: application/json
 
 {
@@ -91,3 +218,4 @@ Content-Type: application/json
 
 ### ERROR 404: DELETE de un id inexistente
 DELETE {{baseUrl}}/exercises/{{missingId}}
+Authorization: Bearer {{coachToken}}
