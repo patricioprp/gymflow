@@ -54,7 +54,7 @@ Si leés tutoriales viejos vas a ver otra cosa. En Prisma 7:
 | `src/generated/prisma/internal/*` | Implementación interna: la clase del cliente y el namespace `Prisma`. | No |
 | `src/generated/prisma/enums.ts`, `models.ts`, `commonInputTypes.ts`, `browser.ts` | Enums (todavía ninguno), reexportación de modelos, tipos de filtros compartidos y una versión del cliente apta para el navegador (solo tipos y enums, sin acceso a la base). | No |
 
-`src/generated/` está en `.gitignore`. Se regenera con `prisma generate`, que corre solo después de `npm install` gracias al script `postinstall`, y también después de cada `migrate dev`.
+`src/generated/` está en `.gitignore`. Se regenera con `prisma generate`, que corre solo después de `npm install` gracias al script `postinstall`, y también con `npm run db:migrate` (en Prisma 7 `migrate dev` ya no lo hace solo; corregido en J3).
 
 ### Migraciones
 `npm run db:migrate` (`prisma migrate dev`) hace cuatro cosas:
