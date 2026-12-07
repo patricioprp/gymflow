@@ -1,7 +1,15 @@
 import { Router } from 'express';
 import prisma from '../db.js';
+import { auth, requireRole } from '../middlewares/auth.js';
 
 const router = Router();
+
+// Todas las rutas de ejercicios requieren estar logueado. Con router.use no hay que
+// acordarse de agregar auth en cada ruta nueva: si se olvida, queda pública.
+router.use(auth);
+
+// Leer el catálogo lo puede hacer cualquier usuario; modificarlo, solo el staff.
+const staffOnly = requireRole('COACH', 'ADMIN');
 
 const MUSCLE_GROUPS = ['legs', 'chest', 'back', 'shoulders', 'arms', 'core', 'full_body'];
 
@@ -57,7 +65,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /exercises
-router.post('/', async (req, res) => {
+router.post('/', staffOnly, async (req, res) => {
   try {
     // Sin body (o sin Content-Type JSON) req.body es undefined; así no explota el destructuring.
     const { name, muscleGroup, equipment } = req.body ?? {};
@@ -92,7 +100,7 @@ router.post('/', async (req, res) => {
 });
 
 // PATCH /exercises/:id — actualización parcial: solo cambia los campos que vienen.
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', staffOnly, async (req, res) => {
   try {
     const { id } = req.params;
     const { name, muscleGroup, equipment } = req.body ?? {};
@@ -141,7 +149,7 @@ router.patch('/:id', async (req, res) => {
 });
 
 // DELETE /exercises/:id
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', staffOnly, async (req, res) => {
   try {
     const { id } = req.params;
 

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import prisma from '../db.js';
+import { auth } from '../middlewares/auth.js';
 
 const router = Router();
 
@@ -88,6 +89,25 @@ router.post('/login', async (req, res) => {
     });
 
     res.status(200).json({ token, user: toPublicUser(user) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /auth/me
+router.get('/me', auth, async (req, res) => {
+  try {
+    // Buscamos en la base en vez de devolver el payload del token: así los datos
+    // están actualizados (nombre, rol) aunque hayan cambiado después del login.
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+
+    // El token puede seguir siendo válido aunque el usuario se haya borrado.
+    if (!user) {
+      return res.status(401).json({ error: 'Invalid or expired token' });
+    }
+
+    res.status(200).json(toPublicUser(user));
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Internal server error' });
