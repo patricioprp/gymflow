@@ -28,3 +28,24 @@ model Exercise {
   // En Postgres las tablas y columnas van en snake_case; en JS, camelCase.
   @@map("exercises")
 }
+
+// Enum nativo de Postgres: la base misma rechaza cualquier rol que no sea uno de estos.
+enum Role {
+  STUDENT
+  COACH
+  ADMIN
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  // Siempre se guarda en minúsculas (lo normaliza la ruta antes de escribir). Así el
+  // índice único trata "Ana@Mail.com" y "ana@mail.com" como el mismo email.
+  email        String   @unique
+  // Nunca la contraseña: solo el hash de bcrypt, que ya incluye la sal adentro.
+  passwordHash String   @map("password_hash")
+  name         String
+  role         Role     @default(STUDENT)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("users")
+}
