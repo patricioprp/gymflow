@@ -1,6 +1,7 @@
 import express from 'express';
 import healthRouter from './routes/health.js';
 import exercisesRouter from './routes/exercises.js';
+import authRouter from './routes/auth.js';
 
 const app = express();
 
@@ -22,6 +23,7 @@ app.use((req, res, next) => {
 app.use(express.json());
 
 app.use(healthRouter);
+app.use('/auth', authRouter);
 app.use('/exercises', exercisesRouter);
 
 // El comodín tiene que ir último: Express ejecuta los handlers en el orden en que
