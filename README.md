@@ -29,3 +29,33 @@ git checkout <tag>           # ver el proyecto tal como estaba en ese momento
 ## Requisitos
 
 Node.js (versión en [`.nvmrc`](.nvmrc); con nvm: `nvm use`).
+
+## Cómo levantarlo
+
+```bash
+npm install
+cp .env.example .env   # y generá un JWT_SECRET propio (el comando está en el archivo)
+npm run db:up          # Postgres en Docker
+npm run db:migrate     # aplica las migraciones y genera el cliente de Prisma
+npm run db:seed        # ejercicios y usuarios de prueba
+npm run dev
+```
+
+Hay requests de ejemplo en [`requests.http`](requests.http) (extensión REST Client de VS Code).
+
+## Datos de desarrollo
+
+⚠️ Credenciales **solo para desarrollo local**, creadas por `npm run db:seed`. Nunca usarlas en
+otro entorno.
+
+Todos los usuarios tienen la contraseña **`Gymflow123!`**.
+
+| Email | Rol |
+|-------|-----|
+| `admin@gymflow.dev` | `ADMIN` |
+| `coach1@gymflow.dev` | `COACH` |
+| `coach2@gymflow.dev` | `COACH` |
+| `student1@gymflow.dev` … `student6@gymflow.dev` | `STUDENT` |
+
+Para usar la API: `POST /auth/login` con email y contraseña devuelve un `token`; mandalo en cada
+request con el header `Authorization: Bearer <token>`.

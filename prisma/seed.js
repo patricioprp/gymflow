@@ -1,3 +1,4 @@
+import bcrypt from 'bcrypt';
 import prisma from '../src/db.js';
 
 const exercises = [
@@ -40,6 +41,36 @@ for (const exercise of exercises) {
 
 const total = await prisma.exercise.count();
 console.log(`Seed OK: ${exercises.length} ejercicios procesados, ${total} en la base.`);
+
+// Usuarios de desarrollo. La contraseña es pública (está en el README): este seed
+// nunca tiene que correr contra una base de producción.
+const DEV_PASSWORD = 'Gymflow123!';
+
+const users = [
+  { email: 'admin@gymflow.dev', name: 'Admin GymFlow', role: 'ADMIN' },
+  { email: 'coach1@gymflow.dev', name: 'Laura Fernández', role: 'COACH' },
+  { email: 'coach2@gymflow.dev', name: 'Martín Gómez', role: 'COACH' },
+  { email: 'student1@gymflow.dev', name: 'Sofía Pérez', role: 'STUDENT' },
+  { email: 'student2@gymflow.dev', name: 'Lucas Rodríguez', role: 'STUDENT' },
+  { email: 'student3@gymflow.dev', name: 'Valentina López', role: 'STUDENT' },
+  { email: 'student4@gymflow.dev', name: 'Mateo Díaz', role: 'STUDENT' },
+  { email: 'student5@gymflow.dev', name: 'Camila Martínez', role: 'STUDENT' },
+  { email: 'student6@gymflow.dev', name: 'Benjamín Sosa', role: 'STUDENT' },
+];
+
+// Un solo hash para todos: bcrypt es lento a propósito y la contraseña es la misma.
+// (Igual cada hash lleva su sal, así que en producción nunca se compartiría.)
+const passwordHash = await bcrypt.hash(DEV_PASSWORD, 10);
+
+for (const user of users) {
+  await prisma.user.upsert({
+    where: { email: user.email },
+    update: { name: user.name, role: user.role, passwordHash },
+    create: { ...user, passwordHash },
+  });
+}
+
+console.log(`Seed OK: ${users.length} usuarios procesados (contraseña: ${DEV_PASSWORD}).`);
 
 // Cerramos el pool de conexiones; si no, el proceso queda vivo esperando.
 await prisma.$disconnect();
