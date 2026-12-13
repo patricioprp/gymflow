@@ -128,6 +128,63 @@ router.get('/students/:id/profile', auth, async (req, res) => {
   }
 });
 
+// PATCH /students/:id/coach   body: { "coachId": "<uuid>" } o { "coachId": null }
+router.patch('/students/:id/coach', auth, requireRole('ADMIN'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { coachId } = req.body ?? {};
+
+    if (!UUID_REGEX.test(id)) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+    // null es válido a propósito: es la forma de dejar al alumno sin profesor.
+    // undefined no: un body vacío casi seguro es un error del cliente.
+    if (coachId !== null && (typeof coachId !== 'string' || !UUID_REGEX.test(coachId))) {
+      return res.status(400).json({ error: 'coachId must be a valid id or null' });
+    }
+
+    const student = await prisma.user.findUnique({
+      where: { id },
+      include: { studentProfile: true },
+    });
+
+    if (!student || student.role !== 'STUDENT') {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+    // El coachId vive en el perfil: sin perfil no hay dónde guardarlo. 409 porque el
+    // pedido es correcto pero choca con el estado actual del recurso.
+    if (!student.studentProfile) {
+      return res
+        .status(409)
+        .json({ error: 'Student must create a profile before being assigned a coach' });
+    }
+
+    if (coachId !== null) {
+      const coach = await prisma.user.findUnique({ where: { id: coachId } });
+
+      // La FK solo garantiza que el usuario exista, no que sea profesor: eso lo
+      // chequeamos acá. Sin esto se podría "asignar" otro alumno o un admin.
+      if (!coach || coach.role !== 'COACH') {
+        return res.status(400).json({ error: 'coachId must belong to a user with role COACH' });
+      }
+    }
+
+    const profile = await prisma.studentProfile.update({
+      where: { userId: id },
+      data: { coachId },
+      include: {
+        user: { select: PUBLIC_USER_FIELDS },
+        coach: { select: PUBLIC_USER_FIELDS },
+      },
+    });
+
+    res.status(200).json(profile);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // GET /coaches/me/students?page=1&limit=20
 router.get('/coaches/me/students', auth, requireRole('COACH'), async (req, res) => {
   try {

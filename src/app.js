@@ -3,6 +3,7 @@ import healthRouter from './routes/health.js';
 import exercisesRouter from './routes/exercises.js';
 import authRouter from './routes/auth.js';
 import studentsRouter from './routes/students.js';
+import adminRouter from './routes/admin.js';
 
 const app = express();
 
@@ -26,6 +27,7 @@ app.use(express.json());
 app.use(healthRouter);
 app.use('/auth', authRouter);
 app.use('/exercises', exercisesRouter);
+app.use('/admin', adminRouter);
 // Sin prefijo: este router define rutas de /students y de /coaches.
 app.use(studentsRouter);
 
