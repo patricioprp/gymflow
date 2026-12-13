@@ -57,5 +57,8 @@ Todos los usuarios tienen la contraseña **`Gymflow123!`**.
 | `coach2@gymflow.dev` | `COACH` |
 | `student1@gymflow.dev` … `student6@gymflow.dev` | `STUDENT` |
 
+Cada alumno tiene un perfil cargado: `student1`–`student3` están asignados a `coach1` y
+`student4`–`student6` a `coach2`.
+
 Para usar la API: `POST /auth/login` con email y contraseña devuelve un `token`; mandalo en cada
 request con el header `Authorization: Bearer <token>`.

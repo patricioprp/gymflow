@@ -2,13 +2,19 @@
 # Hacé click en "Send Request" arriba de cada bloque. Requiere `npm run db:up`, `npm run db:seed`
 # y `npm run dev`.
 #
-# Las rutas de ejercicios piden token: primero corré "Login como profesor" y "Login como alumno".
-# Las variables @coachToken y @studentToken toman el token de esas respuestas.
+# Casi todas las rutas piden token: primero corré los requests "Login como ..." de la sección Auth.
+# Las variables @...Token toman el token de esas respuestas.
 
 @baseUrl = http://localhost:3000
 @missingId = 00000000-0000-0000-0000-000000000000
 @coachToken = {{loginCoach.response.body.$.token}}
 @studentToken = {{loginStudent.response.body.$.token}}
+@adminToken = {{loginAdmin.response.body.$.token}}
+@otherStudentToken = {{loginOtherStudent.response.body.$.token}}
+# Ids que necesitan las rutas de perfiles: salen de la respuesta del login.
+@studentId = {{loginStudent.response.body.$.user.id}}
+@coachId = {{loginCoach.response.body.$.user.id}}
+@otherStudentId = {{loginOtherStudent.response.body.$.user.id}}
 
 ### Health check
 GET {{baseUrl}}/health
@@ -73,6 +79,26 @@ Content-Type: application/json
 
 {
   "email": "student1@gymflow.dev",
+  "password": "Gymflow123!"
+}
+
+### Login como admin (200)
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@gymflow.dev",
+  "password": "Gymflow123!"
+}
+
+### Login como alumno de OTRO profesor (student4 es de coach2)
+# @name loginOtherStudent
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "student4@gymflow.dev",
   "password": "Gymflow123!"
 }
 
@@ -219,3 +245,137 @@ Content-Type: application/json
 ### ERROR 404: DELETE de un id inexistente
 DELETE {{baseUrl}}/exercises/{{missingId}}
 Authorization: Bearer {{coachToken}}
+
+# ─────────────────────── Perfiles ───────────────────────
+
+### Crear o actualizar mi perfil (200). Los días se guardan en orden de la semana.
+PUT {{baseUrl}}/students/me/profile
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{
+  "goal": "STRENGTH",
+  "experienceLevel": "ADVANCED",
+  "trainingDaysPerWeek": 4,
+  "trainingDays": ["FRI", "MON", "TUE", "THU"],
+  "notes": "Compite en powerlifting. Prioridad: sentadilla, banca y peso muerto."
+}
+
+### ERROR 400: trainingDays no coincide con trainingDaysPerWeek
+PUT {{baseUrl}}/students/me/profile
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{
+  "goal": "STRENGTH",
+  "experienceLevel": "ADVANCED",
+  "trainingDaysPerWeek": 2,
+  "trainingDays": ["MON", "WED", "FRI"]
+}
+
+### ERROR 403: un profesor no tiene perfil de alumno
+PUT {{baseUrl}}/students/me/profile
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{}
+
+### El alumno ve su propio perfil (200)
+GET {{baseUrl}}/students/{{studentId}}/profile
+Authorization: Bearer {{studentToken}}
+
+### ERROR 403: un alumno ve el perfil de otro
+GET {{baseUrl}}/students/{{otherStudentId}}/profile
+Authorization: Bearer {{studentToken}}
+
+### El profesor ve el perfil de su alumno (200)
+GET {{baseUrl}}/students/{{studentId}}/profile
+Authorization: Bearer {{coachToken}}
+
+### ERROR 403: el profesor ve el perfil de un alumno ajeno
+GET {{baseUrl}}/students/{{otherStudentId}}/profile
+Authorization: Bearer {{coachToken}}
+
+### El admin ve cualquier perfil (200)
+GET {{baseUrl}}/students/{{otherStudentId}}/profile
+Authorization: Bearer {{adminToken}}
+
+### ERROR 404: el admin pide un perfil que no existe
+GET {{baseUrl}}/students/{{missingId}}/profile
+Authorization: Bearer {{adminToken}}
+
+# ─────────────────── Profesores (staff) ───────────────────
+
+### Mis alumnos, paginado (página 2 de a 2: debería traer 1)
+GET {{baseUrl}}/coaches/me/students?page=2&limit=2
+Authorization: Bearer {{coachToken}}
+
+### limit mayor a 50: se recorta a 50
+GET {{baseUrl}}/coaches/me/students?limit=500
+Authorization: Bearer {{coachToken}}
+
+### ERROR 400: page inválida
+GET {{baseUrl}}/coaches/me/students?page=0
+Authorization: Bearer {{coachToken}}
+
+### ERROR 403: un alumno no tiene alumnos
+GET {{baseUrl}}/coaches/me/students
+Authorization: Bearer {{studentToken}}
+
+### Asignar profesor (admin): pasa student4 a coach1
+PATCH {{baseUrl}}/students/{{otherStudentId}}/coach
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "coachId": "{{coachId}}"
+}
+
+### Desasignar profesor (null). `npm run db:seed` devuelve todo a como estaba.
+PATCH {{baseUrl}}/students/{{otherStudentId}}/coach
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "coachId": null
+}
+
+### ERROR 400: el usuario indicado no es COACH (es otro alumno)
+PATCH {{baseUrl}}/students/{{otherStudentId}}/coach
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "coachId": "{{studentId}}"
+}
+
+### ERROR 403: un profesor no puede asignarse alumnos
+PATCH {{baseUrl}}/students/{{otherStudentId}}/coach
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "coachId": "{{coachId}}"
+}
+
+### Crear un profesor (admin, 201). Cambiá el email si ya existe (si no, 409).
+POST {{baseUrl}}/admin/coaches
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Julieta Romero",
+  "email": "coach3@gymflow.dev",
+  "password": "unaClaveLarga"
+}
+
+### ERROR 403: un profesor no puede crear profesores
+POST {{baseUrl}}/admin/coaches
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "name": "Otro",
+  "email": "otro@gymflow.dev",
+  "password": "unaClaveLarga"
+}
