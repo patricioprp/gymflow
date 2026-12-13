@@ -47,5 +47,59 @@ model User {
   role         Role     @default(STUDENT)
   createdAt    DateTime @default(now()) @map("created_at")
 
+  // Hay dos relaciones entre User y StudentProfile (el alumno dueño del perfil y su
+  // profesor), así que cada una lleva nombre para que Prisma sepa cuál es cuál.
+  // Ninguna de estas dos es una columna: son "lados virtuales" para navegar en las queries.
+  studentProfile  StudentProfile?  @relation("StudentProfile")
+  coachedStudents StudentProfile[] @relation("CoachStudents")
+
   @@map("users")
+}
+
+enum Goal {
+  STRENGTH
+  HYPERTROPHY
+  FAT_LOSS
+  GENERAL_FITNESS
+}
+
+enum ExperienceLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum Weekday {
+  MON
+  TUE
+  WED
+  THU
+  FRI
+  SAT
+  SUN
+}
+
+model StudentProfile {
+  // El id del perfil ES el id del usuario: como también es PK, la base garantiza que
+  // un alumno tenga como mucho un perfil (relación 1 a 1), sin índice único aparte.
+  userId              String          @id @map("user_id") @db.Uuid
+  // Cascade: si se borra el usuario, su perfil no tiene sentido y se borra con él.
+  user                User            @relation("StudentProfile", fields: [userId], references: [id], onDelete: Cascade)
+  coachId             String?         @map("coach_id") @db.Uuid
+  // SetNull: si se borra el profesor, el alumno no pierde su perfil; queda sin asignar.
+  coach               User?           @relation("CoachStudents", fields: [coachId], references: [id], onDelete: SetNull)
+  goal                Goal
+  experienceLevel     ExperienceLevel @map("experience_level")
+  // Que esté entre 1 y 7 (y coincida con trainingDays) lo valida la ruta, no la base.
+  trainingDaysPerWeek Int             @map("training_days_per_week")
+  // Array nativo de Postgres (weekday[]): una sola columna, sin tabla intermedia.
+  trainingDays        Weekday[]       @map("training_days")
+  notes               String?
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+
+  // Postgres no indexa las foreign keys solo. "Los alumnos de este profesor" filtra por
+  // coach_id, así que sin este índice sería un recorrido de toda la tabla.
+  @@index([coachId])
+  @@map("student_profiles")
 }
