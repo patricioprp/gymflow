@@ -62,8 +62,11 @@ const users = [
 // (Igual cada hash lleva su sal, así que en producción nunca se compartiría.)
 const passwordHash = await bcrypt.hash(DEV_PASSWORD, 10);
 
+// Guardamos cada usuario por email: los perfiles necesitan sus ids, que genera la base.
+const usersByEmail = {};
+
 for (const user of users) {
-  await prisma.user.upsert({
+  usersByEmail[user.email] = await prisma.user.upsert({
     where: { email: user.email },
     update: { name: user.name, role: user.role, passwordHash },
     create: { ...user, passwordHash },
@@ -71,6 +74,76 @@ for (const user of users) {
 }
 
 console.log(`Seed OK: ${users.length} usuarios procesados (contraseña: ${DEV_PASSWORD}).`);
+
+// Perfiles variados a propósito (objetivo, nivel, días) para que las planillas de los
+// próximos prompts tengan casos distintos. Tres alumnos por profesor.
+const profiles = [
+  {
+    email: 'student1@gymflow.dev',
+    coachEmail: 'coach1@gymflow.dev',
+    goal: 'STRENGTH',
+    experienceLevel: 'ADVANCED',
+    trainingDays: ['MON', 'TUE', 'THU', 'FRI'],
+    notes: 'Compite en powerlifting. Prioridad: sentadilla, banca y peso muerto.',
+  },
+  {
+    email: 'student2@gymflow.dev',
+    coachEmail: 'coach1@gymflow.dev',
+    goal: 'HYPERTROPHY',
+    experienceLevel: 'INTERMEDIATE',
+    trainingDays: ['MON', 'TUE', 'WED', 'FRI', 'SAT'],
+    notes: null,
+  },
+  {
+    email: 'student3@gymflow.dev',
+    coachEmail: 'coach1@gymflow.dev',
+    goal: 'FAT_LOSS',
+    experienceLevel: 'BEGINNER',
+    trainingDays: ['MON', 'WED', 'FRI'],
+    notes: 'Molestia leve en la rodilla derecha: evitar saltos.',
+  },
+  {
+    email: 'student4@gymflow.dev',
+    coachEmail: 'coach2@gymflow.dev',
+    goal: 'GENERAL_FITNESS',
+    experienceLevel: 'BEGINNER',
+    trainingDays: ['TUE', 'THU'],
+    notes: 'Trabaja de noche; solo puede entrenar dos veces por semana.',
+  },
+  {
+    email: 'student5@gymflow.dev',
+    coachEmail: 'coach2@gymflow.dev',
+    goal: 'HYPERTROPHY',
+    experienceLevel: 'ADVANCED',
+    trainingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+    notes: null,
+  },
+  {
+    email: 'student6@gymflow.dev',
+    coachEmail: 'coach2@gymflow.dev',
+    goal: 'STRENGTH',
+    experienceLevel: 'INTERMEDIATE',
+    trainingDays: ['MON', 'WED', 'FRI', 'SAT'],
+    notes: 'Viene de jugar al rugby; quiere ganar fuerza en el tren superior.',
+  },
+];
+
+for (const { email, coachEmail, ...profile } of profiles) {
+  const data = {
+    ...profile,
+    // Se deriva de los días para que los dos campos nunca queden inconsistentes.
+    trainingDaysPerWeek: profile.trainingDays.length,
+    coachId: usersByEmail[coachEmail].id,
+  };
+
+  await prisma.studentProfile.upsert({
+    where: { userId: usersByEmail[email].id },
+    update: data,
+    create: { ...data, userId: usersByEmail[email].id },
+  });
+}
+
+console.log(`Seed OK: ${profiles.length} perfiles de alumno procesados.`);
 
 // Cerramos el pool de conexiones; si no, el proceso queda vivo esperando.
 await prisma.$disconnect();
