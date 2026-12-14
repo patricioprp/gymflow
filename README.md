@@ -37,7 +37,7 @@ npm install
 cp .env.example .env   # y generá un JWT_SECRET propio (el comando está en el archivo)
 npm run db:up          # Postgres en Docker
 npm run db:migrate     # aplica las migraciones y genera el cliente de Prisma
-npm run db:seed        # ejercicios, usuarios, perfiles y planillas de prueba
+npm run db:seed        # ejercicios, usuarios, perfiles, planillas y series con RPE de prueba
 npm run dev
 ```
 
@@ -59,6 +59,10 @@ Todos los usuarios tienen la contraseña **`Gymflow123!`**.
 
 Cada alumno tiene un perfil cargado: `student1`–`student3` están asignados a `coach1` y
 `student4`–`student6` a `coach2`.
+
+Las planillas aprobadas de las últimas 4 semanas tienen series registradas con un RPE distinto según
+el alumno: a `student2` todo le resulta fácil (RPE real 2 puntos por debajo del objetivo), a
+`student3` le cuesta (1 punto por encima) y el resto queda cerca del objetivo.
 
 Para usar la API: `POST /auth/login` con email y contraseña devuelve un `token`; mandalo en cada
 request con el header `Authorization: Bearer <token>`.

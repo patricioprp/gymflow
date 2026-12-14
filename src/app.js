@@ -5,6 +5,7 @@ import authRouter from './routes/auth.js';
 import studentsRouter from './routes/students.js';
 import adminRouter from './routes/admin.js';
 import sheetsRouter from './routes/sheets.js';
+import logsRouter from './routes/logs.js';
 
 const app = express();
 
@@ -33,6 +34,8 @@ app.use('/admin', adminRouter);
 app.use(studentsRouter);
 // También sin prefijo: tiene rutas de /sheets y de /students/:id/sheets.
 app.use(sheetsRouter);
+// Sin prefijo: rutas de /sheet-items/:id/logs y de /students/:id/logs.
+app.use(logsRouter);
 
 // El comodín tiene que ir último: Express ejecuta los handlers en el orden en que
 // se registran, así que esto solo corre si ninguna ruta de arriba respondió. Un

@@ -167,9 +167,36 @@ model SheetItem {
   // Decimal y no Float: un float no representa exacto 82.5 ni 0.1, y con pesos queremos
   // guardar lo que se escribió. 6,2 = hasta 9999.99 kg.
   weightKg   Decimal?   @map("weight_kg") @db.Decimal(6, 2)
+  // Que esté entre 1 y 10 lo valida la ruta y también la base, con un CHECK escrito a
+  // mano en la migración add_rpe_check_constraints (Prisma no sabe declarar CHECKs).
   targetRpe  Int        @map("target_rpe")
+
+  logs ExerciseLog[]
 
   // Igual que con coach_id: traer los ítems de una planilla filtra por sheet_id.
   @@index([sheetId])
   @@map("sheet_items")
+}
+
+// Una serie que el alumno hizo de verdad: lo planificado vive en SheetItem, lo realizado
+// acá. Puede haber diferencias (menos reps, otro peso) y justamente eso es lo que importa.
+model ExerciseLog {
+  id          String    @id @default(uuid()) @db.Uuid
+  sheetItemId String    @map("sheet_item_id") @db.Uuid
+  // Cascade: si el ítem desaparece (por ejemplo, el profesor reemplaza los ítems), sus
+  // series registradas no tienen a qué ejercicio ni planilla pertenecer.
+  sheetItem   SheetItem @relation(fields: [sheetItemId], references: [id], onDelete: Cascade)
+  setNumber   Int       @map("set_number")
+  reps        Int
+  // Mismo motivo que en SheetItem: Decimal para guardar 82.5 exacto. null = peso corporal.
+  weightKg    Decimal?  @map("weight_kg") @db.Decimal(6, 2)
+  // Entre 1 y 10: CHECK en la base (migración add_rpe_check_constraints) además de la ruta.
+  rpe         Int
+  notes       String?
+  loggedAt    DateTime  @default(now()) @map("logged_at")
+
+  // Todas las consultas de logs llegan por el ítem: las series de un ítem, o los logs de
+  // un alumno haciendo join con sheet_items.
+  @@index([sheetItemId])
+  @@map("exercise_logs")
 }

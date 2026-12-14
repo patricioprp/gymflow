@@ -299,6 +299,68 @@ await prisma.dailySheet.deleteMany({ where: { studentId: { in: seededStudentIds 
 const today = new Date(new Date().toISOString().slice(0, 10));
 let sheetCount = 0;
 
+// ---------------------------------------------------------------------------------
+// Series registradas (exercise_logs) para cada planilla aprobada del historial.
+// El RPE real varía por alumno a propósito: J7 lo va a usar para ajustar las planillas.
+// ---------------------------------------------------------------------------------
+
+// Cuánto se aleja el RPE real del objetivo, en promedio, para cada alumno.
+const RPE_OFFSET_BY_EMAIL = {
+  // A Lucas todo le resulta fácil: el profesor le está poniendo poca carga.
+  'student2@gymflow.dev': -2,
+  // A Valentina (principiante) le cuesta: termina las series más cansada de lo planeado.
+  'student3@gymflow.dev': 1,
+};
+
+// Variación chica entre sesiones para los alumnos "normales" (suma 0: el promedio queda
+// en el objetivo). Es un patrón fijo y no Math.random para que el seed sea reproducible.
+const SESSION_JITTER = [0, 1, 0, -1, 0];
+
+const MINUTE_MS = 60 * 1000;
+
+function clampRpe(value) {
+  return Math.min(10, Math.max(1, value));
+}
+
+// Arma las series de una planilla: una fila por serie planificada de cada ítem.
+function buildLogs(sheet, email, session) {
+  const offset = RPE_OFFSET_BY_EMAIL[email] ?? 0;
+  const jitter = offset === 0 ? SESSION_JITTER[session % SESSION_JITTER.length] : 0;
+  // Entrena a las 19 hs UTC (16 hs en Argentina) y tarda ~3 minutos por serie.
+  let loggedAt = new Date(sheet.date.getTime() + 19 * HOUR_MS);
+  const logs = [];
+
+  for (const item of sheet.items) {
+    for (let setNumber = 1; setNumber <= item.sets; setNumber++) {
+      // La fatiga se acumula: la primera serie se siente un punto más liviana y la última
+      // un punto más pesada que el promedio. Para 3 series: -1, 0, +1.
+      const fatigue = Math.round(((setNumber - (item.sets + 1) / 2) / item.sets) * 2);
+      const rpe = clampRpe(item.targetRpe + offset + jitter + fatigue);
+      // A quien le cuesta, en la última serie le falta una repetición.
+      const isStrugglingLastSet = offset > 0 && setNumber === item.sets;
+
+      logs.push({
+        sheetItemId: item.id,
+        setNumber,
+        reps: isStrugglingLastSet ? item.reps - 1 : item.reps,
+        weightKg: item.weightKg,
+        rpe,
+        notes: isStrugglingLastSet ? 'No llegué a la última repetición.' : null,
+        loggedAt,
+      });
+
+      loggedAt = new Date(loggedAt.getTime() + 3 * MINUTE_MS);
+    }
+  }
+
+  return logs;
+}
+
+// Se juntan todos y se insertan con un solo createMany al final: son miles de filas.
+// No hace falta borrar los de corridas anteriores: el deleteMany de planillas de arriba
+// se los lleva en cascada (planilla → ítems → logs).
+const exerciseLogs = [];
+
 for (const { email, coachEmail, ...profile } of profiles) {
   const studentId = usersByEmail[email].id;
   const coachId = usersByEmail[coachEmail].id;
@@ -315,7 +377,7 @@ for (const { email, coachEmail, ...profile } of profiles) {
     const weekIndex = Math.floor((WEEKS * 7 - daysAgo) / 7);
     const dayTemplate = routine[session % routine.length];
 
-    await prisma.dailySheet.create({
+    const sheet = await prisma.dailySheet.create({
       data: {
         studentId,
         date,
@@ -339,7 +401,11 @@ for (const { email, coachEmail, ...profile } of profiles) {
           })),
         },
       },
+      // Los ids de los ítems los genera la base; los necesitamos para colgarles los logs.
+      include: { items: { orderBy: { order: 'asc' } } },
     });
+
+    exerciseLogs.push(...buildLogs(sheet, email, session));
 
     session++;
     sheetCount++;
@@ -347,6 +413,10 @@ for (const { email, coachEmail, ...profile } of profiles) {
 }
 
 console.log(`Seed OK: ${sheetCount} planillas históricas aprobadas (últimas ${WEEKS} semanas).`);
+
+await prisma.exerciseLog.createMany({ data: exerciseLogs });
+
+console.log(`Seed OK: ${exerciseLogs.length} series registradas (exercise_logs) en esas planillas.`);
 
 // Cerramos el pool de conexiones; si no, el proceso queda vivo esperando.
 await prisma.$disconnect();
