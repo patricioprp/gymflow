@@ -9,7 +9,8 @@
     "db:migrate": "prisma migrate dev && prisma generate",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "fullStart": "npm run db:up && concurrently -n studio,api -c blue,green \"npm:db:studio\" \"npm:dev\""
   },
   "license": "ISC",
   "type": "module",
@@ -25,6 +26,7 @@
     "jsonwebtoken": "^9.0.3"
   },
   "devDependencies": {
+    "concurrently": "^10.1.0",
     "prisma": "7.10.1"
   }
 }

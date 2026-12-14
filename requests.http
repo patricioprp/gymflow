@@ -379,3 +379,115 @@ Content-Type: application/json
   "email": "otro@gymflow.dev",
   "password": "unaClaveLarga"
 }
+
+# ───────────────────────── Planillas ─────────────────────────
+# Requieren los logins de arriba. student1 es alumno de coach1; student4 (el "otro") es de coach2.
+# Si repetís "Crear planilla" da 409 (ya existe ese día): cambiá la fecha o corré `npm run db:seed`.
+
+### Ejercicios de piernas para armar la planilla (por orden alfabético: [0] camilla, [1] estocadas, [2] peso muerto rumano)
+# @name sheetExercises
+GET {{baseUrl}}/exercises?muscleGroup=legs
+Authorization: Bearer {{coachToken}}
+
+### Crear planilla para un alumno propio (201, queda en DRAFT)
+# @name createdSheet
+POST {{baseUrl}}/sheets
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "studentId": "{{studentId}}",
+  "date": "2026-12-20",
+  "items": [
+    { "exerciseId": "{{sheetExercises.response.body.$[0].id}}", "sets": 4, "reps": 10, "weightKg": 40, "targetRpe": 8 },
+    { "exerciseId": "{{sheetExercises.response.body.$[1].id}}", "sets": 3, "reps": 10, "weightKg": 14, "targetRpe": 8 }
+  ]
+}
+
+### ERROR 409: ya hay una planilla para ese alumno ese día (corré el anterior primero)
+POST {{baseUrl}}/sheets
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "studentId": "{{studentId}}",
+  "date": "2026-12-20",
+  "items": [
+    { "exerciseId": "{{sheetExercises.response.body.$[0].id}}", "sets": 5, "reps": 5, "targetRpe": 8 }
+  ]
+}
+
+### ERROR 403: el alumno no es de este profesor (student4 es de coach2)
+POST {{baseUrl}}/sheets
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "studentId": "{{otherStudentId}}",
+  "date": "2026-12-20",
+  "items": [
+    { "exerciseId": "{{sheetExercises.response.body.$[0].id}}", "sets": 3, "reps": 10, "targetRpe": 7 }
+  ]
+}
+
+### ERROR 400: fecha que no existe
+POST {{baseUrl}}/sheets
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "studentId": "{{studentId}}",
+  "date": "2026-02-31",
+  "items": [
+    { "exerciseId": "{{sheetExercises.response.body.$[0].id}}", "sets": 3, "reps": 10, "targetRpe": 7 }
+  ]
+}
+
+### ERROR 409: aprobar una planilla que sigue en DRAFT
+POST {{baseUrl}}/sheets/{{createdSheet.response.body.$.id}}/approve
+Authorization: Bearer {{coachToken}}
+
+### Enviar a revisión (200, DRAFT → PENDING_REVIEW)
+POST {{baseUrl}}/sheets/{{createdSheet.response.body.$.id}}/submit
+Authorization: Bearer {{coachToken}}
+
+### Aprobar con cambios (200, approvedWithoutChanges: false). Sin body se aprueba tal cual (true).
+POST {{baseUrl}}/sheets/{{createdSheet.response.body.$.id}}/approve
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    { "exerciseId": "{{sheetExercises.response.body.$[0].id}}", "sets": 4, "reps": 8, "weightKg": 42.5, "targetRpe": 8 },
+    { "exerciseId": "{{sheetExercises.response.body.$[2].id}}", "sets": 3, "reps": 10, "weightKg": 90, "targetRpe": 7 }
+  ]
+}
+
+### ERROR 409: rechazar una planilla ya aprobada
+POST {{baseUrl}}/sheets/{{createdSheet.response.body.$.id}}/reject
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "reason": "Demasiado volumen para esta semana."
+}
+
+### El alumno dueño ve su planilla con los nombres de los ejercicios (200)
+GET {{baseUrl}}/sheets/{{createdSheet.response.body.$.id}}
+Authorization: Bearer {{studentToken}}
+
+### ERROR 403: otro alumno intenta ver esa planilla
+GET {{baseUrl}}/sheets/{{createdSheet.response.body.$.id}}
+Authorization: Bearer {{otherStudentToken}}
+
+### Planillas del alumno en un rango de fechas (200; el seed carga las últimas 4 semanas)
+GET {{baseUrl}}/students/{{studentId}}/sheets?from=2026-11-01&to=2026-12-31
+Authorization: Bearer {{studentToken}}
+
+### ERROR 403: otro alumno lista las planillas de student1
+GET {{baseUrl}}/students/{{studentId}}/sheets?from=2026-11-01&to=2026-12-31
+Authorization: Bearer {{otherStudentToken}}
+
+### ERROR 400: falta el rango
+GET {{baseUrl}}/students/{{studentId}}/sheets
+Authorization: Bearer {{coachToken}}

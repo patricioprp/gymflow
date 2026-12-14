@@ -4,6 +4,7 @@ import exercisesRouter from './routes/exercises.js';
 import authRouter from './routes/auth.js';
 import studentsRouter from './routes/students.js';
 import adminRouter from './routes/admin.js';
+import sheetsRouter from './routes/sheets.js';
 
 const app = express();
 
@@ -30,6 +31,8 @@ app.use('/exercises', exercisesRouter);
 app.use('/admin', adminRouter);
 // Sin prefijo: este router define rutas de /students y de /coaches.
 app.use(studentsRouter);
+// También sin prefijo: tiene rutas de /sheets y de /students/:id/sheets.
+app.use(sheetsRouter);
 
 // El comodín tiene que ir último: Express ejecuta los handlers en el orden en que
 // se registran, así que esto solo corre si ninguna ruta de arriba respondió. Un

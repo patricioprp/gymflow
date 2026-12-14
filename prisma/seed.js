@@ -31,8 +31,11 @@ const exercises = [
 
 // upsert = "update si existe, insert si no", buscando por un campo único (name).
 // Por eso el seed es idempotente: correrlo N veces deja la base igual que correrlo una.
+// Los guardamos por nombre porque las planillas de más abajo necesitan sus ids.
+const exercisesByName = {};
+
 for (const exercise of exercises) {
-  await prisma.exercise.upsert({
+  exercisesByName[exercise.name] = await prisma.exercise.upsert({
     where: { name: exercise.name },
     update: { muscleGroup: exercise.muscleGroup, equipment: exercise.equipment },
     create: exercise,
@@ -144,6 +147,206 @@ for (const { email, coachEmail, ...profile } of profiles) {
 }
 
 console.log(`Seed OK: ${profiles.length} perfiles de alumno procesados.`);
+
+// ---------------------------------------------------------------------------------
+// Planillas históricas: las últimas 4 semanas de cada alumno, ya aprobadas.
+// Se generan por código a partir de una rutina por objetivo, para que los datos sean
+// coherentes (y fáciles de cambiar) sin escribir cientos de ítems a mano.
+// ---------------------------------------------------------------------------------
+
+// Peso de trabajo de referencia para un alumno intermedio, en kg (en mancuernas, por
+// mano). null = se hace con el peso del cuerpo.
+const BASE_WEIGHT_KG = {
+  'Sentadilla con barra': 90,
+  'Prensa de piernas': 160,
+  'Peso muerto rumano': 80,
+  'Sillón de cuádriceps': 45,
+  'Camilla de isquiotibiales': 40,
+  'Press de banca plano': 70,
+  'Press inclinado con mancuernas': 24,
+  'Aperturas en polea': 12.5,
+  'Remo con barra': 60,
+  'Jalón al pecho': 55,
+  'Remo con mancuerna a una mano': 26,
+  'Press militar': 42.5,
+  'Elevaciones laterales': 9,
+  'Face pull': 17.5,
+  'Curl de bíceps con barra': 30,
+  'Curl martillo': 14,
+  'Extensión de tríceps en polea': 25,
+  'Swing con kettlebell': 16,
+  Dominadas: null,
+  'Fondos en paralelas': null,
+  'Flexiones de brazos': null,
+  'Rueda abdominal': null,
+};
+
+const LEVEL_FACTOR = { BEGINNER: 0.6, INTERMEDIATE: 1, ADVANCED: 1.35 };
+// Fuerza trabaja con menos repeticiones y más peso; pérdida de grasa, al revés.
+const GOAL_FACTOR = { STRENGTH: 1.1, HYPERTROPHY: 1, FAT_LOSS: 0.8, GENERAL_FITNESS: 0.85 };
+
+// Cada objetivo tiene varios "días tipo" que se van rotando: [ejercicio, series, reps, RPE].
+const ROUTINES = {
+  STRENGTH: [
+    [
+      ['Sentadilla con barra', 5, 5, 8],
+      ['Press de banca plano', 5, 5, 8],
+      ['Remo con barra', 4, 6, 8],
+      ['Face pull', 3, 12, 7],
+      ['Rueda abdominal', 3, 10, 7],
+    ],
+    [
+      ['Peso muerto rumano', 4, 5, 8],
+      ['Press militar', 5, 5, 8],
+      ['Dominadas', 4, 6, 8],
+      ['Curl de bíceps con barra', 3, 8, 7],
+      ['Extensión de tríceps en polea', 3, 10, 7],
+    ],
+  ],
+  HYPERTROPHY: [
+    [
+      ['Press de banca plano', 4, 8, 8],
+      ['Press inclinado con mancuernas', 4, 10, 8],
+      ['Aperturas en polea', 3, 12, 8],
+      ['Elevaciones laterales', 4, 12, 8],
+      ['Extensión de tríceps en polea', 3, 12, 8],
+      ['Fondos en paralelas', 3, 10, 8],
+    ],
+    [
+      ['Jalón al pecho', 4, 10, 8],
+      ['Remo con barra', 4, 8, 8],
+      ['Remo con mancuerna a una mano', 3, 10, 8],
+      ['Face pull', 3, 15, 7],
+      ['Curl de bíceps con barra', 3, 10, 8],
+      ['Curl martillo', 3, 12, 8],
+    ],
+    [
+      ['Sentadilla con barra', 4, 8, 8],
+      ['Prensa de piernas', 4, 12, 8],
+      ['Peso muerto rumano', 3, 10, 8],
+      ['Sillón de cuádriceps', 3, 12, 8],
+      ['Camilla de isquiotibiales', 3, 12, 8],
+    ],
+  ],
+  // Sin saltos ni burpees: el alumno con este objetivo tiene una molestia en la rodilla.
+  FAT_LOSS: [
+    [
+      ['Prensa de piernas', 3, 15, 7],
+      ['Jalón al pecho', 3, 12, 7],
+      ['Press inclinado con mancuernas', 3, 12, 7],
+      ['Face pull', 3, 15, 6],
+      ['Swing con kettlebell', 3, 15, 7],
+    ],
+    [
+      ['Peso muerto rumano', 3, 12, 7],
+      ['Flexiones de brazos', 3, 10, 7],
+      ['Remo con mancuerna a una mano', 3, 12, 7],
+      ['Elevaciones laterales', 3, 15, 6],
+      ['Swing con kettlebell', 3, 15, 7],
+    ],
+  ],
+  GENERAL_FITNESS: [
+    [
+      ['Prensa de piernas', 3, 12, 6],
+      ['Press inclinado con mancuernas', 3, 12, 6],
+      ['Jalón al pecho', 3, 12, 6],
+      ['Curl martillo', 3, 12, 6],
+    ],
+    [
+      ['Peso muerto rumano', 3, 10, 6],
+      ['Flexiones de brazos', 3, 10, 7],
+      ['Remo con mancuerna a una mano', 3, 12, 6],
+      ['Elevaciones laterales', 3, 12, 6],
+      ['Rueda abdominal', 3, 8, 7],
+    ],
+  ],
+};
+
+const WEEKS = 4;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+// getUTCDay() devuelve 0 para el domingo.
+const WEEKDAY_BY_INDEX = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+// Redondeo a lo que se puede cargar de verdad: de a 2.5 kg en pesos grandes (discos),
+// de a 0.5 kg en mancuernas y poleas.
+function roundWeight(kg) {
+  const step = kg >= 20 ? 2.5 : 0.5;
+  return Math.round(kg / step) * step;
+}
+
+// Sobrecarga progresiva: +2.5 % por semana sobre el peso de la primera.
+function weightFor(exerciseName, profile, weekIndex) {
+  const base = BASE_WEIGHT_KG[exerciseName];
+  if (base === null) {
+    return null;
+  }
+  const kg =
+    base *
+    LEVEL_FACTOR[profile.experienceLevel] *
+    GOAL_FACTOR[profile.goal] *
+    (1 + 0.025 * weekIndex);
+  return roundWeight(kg);
+}
+
+// Las fechas se mueven con "hoy", así que un upsert por (alumno, fecha) dejaría basura
+// de corridas anteriores. Borramos las planillas de los alumnos del seed y las volvemos
+// a crear (el cascade se lleva los ítems). Ojo: también borra las creadas a mano en dev.
+const seededStudentIds = profiles.map(({ email }) => usersByEmail[email].id);
+await prisma.dailySheet.deleteMany({ where: { studentId: { in: seededStudentIds } } });
+
+// Hoy a las 00:00 UTC, igual que guarda la columna DATE.
+const today = new Date(new Date().toISOString().slice(0, 10));
+let sheetCount = 0;
+
+for (const { email, coachEmail, ...profile } of profiles) {
+  const studentId = usersByEmail[email].id;
+  const coachId = usersByEmail[coachEmail].id;
+  const routine = ROUTINES[profile.goal];
+  let session = 0;
+
+  // De hace 28 días hasta ayer: la planilla de hoy todavía no está aprobada.
+  for (let daysAgo = WEEKS * 7; daysAgo >= 1; daysAgo--) {
+    const date = new Date(today.getTime() - daysAgo * DAY_MS);
+    if (!profile.trainingDays.includes(WEEKDAY_BY_INDEX[date.getUTCDay()])) {
+      continue;
+    }
+
+    const weekIndex = Math.floor((WEEKS * 7 - daysAgo) / 7);
+    const dayTemplate = routine[session % routine.length];
+
+    await prisma.dailySheet.create({
+      data: {
+        studentId,
+        date,
+        status: 'APPROVED',
+        source: 'COACH',
+        // Patrón fijo (no aleatorio) para que cada corrida dé los mismos datos:
+        // 1 de cada 5 planillas el profesor la tuvo que modificar.
+        approvedWithoutChanges: session % 5 !== 4,
+        reviewedById: coachId,
+        // Armada y aprobada la noche anterior al entrenamiento.
+        createdAt: new Date(date.getTime() - 14 * HOUR_MS),
+        reviewedAt: new Date(date.getTime() - 12 * HOUR_MS),
+        items: {
+          create: dayTemplate.map(([name, sets, reps, targetRpe], index) => ({
+            exerciseId: exercisesByName[name].id,
+            order: index + 1,
+            sets,
+            reps,
+            weightKg: weightFor(name, profile, weekIndex),
+            targetRpe,
+          })),
+        },
+      },
+    });
+
+    session++;
+    sheetCount++;
+  }
+}
+
+console.log(`Seed OK: ${sheetCount} planillas históricas aprobadas (últimas ${WEEKS} semanas).`);
 
 // Cerramos el pool de conexiones; si no, el proceso queda vivo esperando.
 await prisma.$disconnect();

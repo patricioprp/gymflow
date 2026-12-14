@@ -37,7 +37,7 @@ npm install
 cp .env.example .env   # y generá un JWT_SECRET propio (el comando está en el archivo)
 npm run db:up          # Postgres en Docker
 npm run db:migrate     # aplica las migraciones y genera el cliente de Prisma
-npm run db:seed        # ejercicios y usuarios de prueba
+npm run db:seed        # ejercicios, usuarios, perfiles y planillas de prueba
 npm run dev
 ```
 

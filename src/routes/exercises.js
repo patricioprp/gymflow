@@ -165,6 +165,11 @@ router.delete('/:id', staffOnly, async (req, res) => {
     if (error.code === 'P2025') {
       return res.status(404).json({ error: 'Exercise not found' });
     }
+    // P2003 = lo frena una foreign key: el ejercicio aparece en alguna planilla y la
+    // relación es Restrict para no perder la historia de lo que entrenó el alumno.
+    if (error.code === 'P2003') {
+      return res.status(409).json({ error: 'Exercise is used in training sheets' });
+    }
     console.error(error);
     res.status(500).json({ error: 'Internal server error' });
   }

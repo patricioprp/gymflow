@@ -25,6 +25,8 @@ model Exercise {
   equipment   String?
   createdAt   DateTime @default(now()) @map("created_at")
 
+  sheetItems SheetItem[]
+
   // En Postgres las tablas y columnas van en snake_case; en JS, camelCase.
   @@map("exercises")
 }
@@ -52,6 +54,9 @@ model User {
   // Ninguna de estas dos es una columna: son "lados virtuales" para navegar en las queries.
   studentProfile  StudentProfile?  @relation("StudentProfile")
   coachedStudents StudentProfile[] @relation("CoachStudents")
+  // Lo mismo con las planillas: las del alumno y las que revisó como profesor.
+  studentSheets   DailySheet[]     @relation("StudentSheets")
+  reviewedSheets  DailySheet[]     @relation("ReviewedSheets")
 
   @@map("users")
 }
@@ -102,4 +107,69 @@ model StudentProfile {
   // coach_id, así que sin este índice sería un recorrido de toda la tabla.
   @@index([coachId])
   @@map("student_profiles")
+}
+
+// Ciclo de vida de una planilla: DRAFT -> PENDING_REVIEW -> APPROVED o REJECTED.
+// Qué transiciones son válidas lo deciden las rutas; el enum solo limita los valores.
+enum SheetStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+// Quién armó la planilla. Por ahora solo el profesor; AI queda para cuando se generen solas.
+enum SheetSource {
+  AI
+  COACH
+}
+
+model DailySheet {
+  id                     String      @id @default(uuid()) @db.Uuid
+  studentId              String      @map("student_id") @db.Uuid
+  // Cascade: las planillas son del alumno; si se borra el alumno, no sirven para nada.
+  student                User        @relation("StudentSheets", fields: [studentId], references: [id], onDelete: Cascade)
+  // @db.Date guarda solo la fecha (sin hora ni zona horaria): una planilla es "del día",
+  // no de un instante. En JS llega como Date a las 00:00 UTC.
+  date                   DateTime    @db.Date
+  status                 SheetStatus @default(DRAFT)
+  source                 SheetSource
+  // null mientras no se aprobó. Es el dato de la métrica clave del producto.
+  approvedWithoutChanges Boolean?    @map("approved_without_changes")
+  reviewedById           String?     @map("reviewed_by_id") @db.Uuid
+  // SetNull: si se borra el profesor, la planilla (historia del alumno) se conserva.
+  reviewedBy             User?       @relation("ReviewedSheets", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt             DateTime?   @map("reviewed_at")
+  rejectionReason        String?     @map("rejection_reason")
+  createdAt              DateTime    @default(now()) @map("created_at")
+
+  items SheetItem[]
+
+  // Una planilla por alumno y por día, garantizado por la base aunque lleguen dos
+  // requests a la vez. El índice que crea también sirve para "planillas del alumno
+  // entre tal y tal fecha", porque empieza por student_id.
+  @@unique([studentId, date])
+  @@map("daily_sheets")
+}
+
+model SheetItem {
+  id         String     @id @default(uuid()) @db.Uuid
+  sheetId    String     @map("sheet_id") @db.Uuid
+  // Cascade: un ítem no existe fuera de su planilla.
+  sheet      DailySheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  exerciseId String     @map("exercise_id") @db.Uuid
+  // Sin onDelete: queda en Restrict, así no se puede borrar un ejercicio que aparece
+  // en planillas (se perdería la historia de lo que entrenó el alumno).
+  exercise   Exercise   @relation(fields: [exerciseId], references: [id])
+  order      Int
+  sets       Int
+  reps       Int
+  // Decimal y no Float: un float no representa exacto 82.5 ni 0.1, y con pesos queremos
+  // guardar lo que se escribió. 6,2 = hasta 9999.99 kg.
+  weightKg   Decimal?   @map("weight_kg") @db.Decimal(6, 2)
+  targetRpe  Int        @map("target_rpe")
+
+  // Igual que con coach_id: traer los ítems de una planilla filtra por sheet_id.
+  @@index([sheetId])
+  @@map("sheet_items")
 }
