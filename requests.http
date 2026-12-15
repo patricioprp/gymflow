@@ -551,3 +551,65 @@ Authorization: Bearer {{coachToken}}
 ### ERROR 403: student4 pide el resumen de student1
 GET {{baseUrl}}/students/{{studentId}}/rpe-summary
 Authorization: Bearer {{otherStudentToken}}
+
+# ───────────────────────── Generación automática y estadísticas ─────────────────────────
+
+### Generar la planilla de mañana de student1 (201, source AI, PENDING_REVIEW). Usa como base la
+### última aprobada y ajusta cada ítem según el RPE de las últimas sesiones. Si la corrés dos
+### veces el mismo día da 409; `npm run db:seed` borra las planillas generadas.
+# @name generated
+POST {{baseUrl}}/students/{{studentId}}/sheets/generate
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "date": "{{$datetime "YYYY-MM-DD" 1 d}}"
+}
+
+### ERROR 409: ya hay planilla ese día (corré el anterior primero)
+POST {{baseUrl}}/students/{{studentId}}/sheets/generate
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "date": "{{$datetime "YYYY-MM-DD" 1 d}}"
+}
+
+### ERROR 403: un alumno no puede generar planillas
+POST {{baseUrl}}/students/{{studentId}}/sheets/generate
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{
+  "date": "{{$datetime "YYYY-MM-DD" 2 d}}"
+}
+
+### ERROR 403: student4 es de coach2, no de coach1
+POST {{baseUrl}}/students/{{otherStudentId}}/sheets/generate
+Authorization: Bearer {{coachToken}}
+Content-Type: application/json
+
+{
+  "date": "{{$datetime "YYYY-MM-DD" 1 d}}"
+}
+
+### El admin puede generar para cualquier alumno (201)
+POST {{baseUrl}}/students/{{otherStudentId}}/sheets/generate
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "date": "{{$datetime "YYYY-MM-DD" 1 d}}"
+}
+
+### Aprobar sin cambios la planilla generada (suma a approvedWithoutChanges)
+POST {{baseUrl}}/sheets/{{generated.response.body.$.id}}/approve
+Authorization: Bearer {{coachToken}}
+
+### Estadísticas del profesor sobre las planillas generadas por el sistema (200)
+GET {{baseUrl}}/coaches/me/stats
+Authorization: Bearer {{coachToken}}
+
+### ERROR 403: un alumno no tiene estadísticas de profesor
+GET {{baseUrl}}/coaches/me/stats
+Authorization: Bearer {{studentToken}}
