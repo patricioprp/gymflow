@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import prisma from '../db.js';
 import { auth, requireRole } from '../middlewares/auth.js';
+import { generateSheet } from '../utils/generateSheet.js';
 
 const router = Router();
 
@@ -349,6 +350,53 @@ router.get('/sheets/:id', auth, async (req, res) => {
     const { student, ...rest } = sheet;
     res.status(200).json(rest);
   } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /students/:id/sheets/generate   body: { date: "YYYY-MM-DD" }
+router.post('/students/:id/sheets/generate', auth, requireRole('COACH', 'ADMIN'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { date } = req.body ?? {};
+
+    if (!UUID_REGEX.test(id)) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+    const sheetDate = parseDate(date);
+    if (!sheetDate) {
+      return res.status(400).json({ error: 'date must be a valid date in YYYY-MM-DD format' });
+    }
+
+    const profile = await prisma.studentProfile.findUnique({ where: { userId: id } });
+    // Al profesor le respondemos 403 aunque el alumno no exista (no revelamos ids); el admin
+    // puede ver todo, así que a él sí le decimos que no existe.
+    if (req.user.role === 'COACH' && profile?.coachId !== req.user.id) {
+      return res.status(403).json({ error: 'You can only generate sheets for your own students' });
+    }
+    if (!profile) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+
+    // DEUDA A PROPÓSITO (TD-41): todo el cálculo corre dentro del request. El cliente queda
+    // esperando mientras se hacen una consulta por ítem y el insert.
+    const sheet = await generateSheet(id, sheetDate);
+
+    if (!sheet) {
+      return res
+        .status(409)
+        .json({ error: 'The student has no approved sheet before this date to use as a template' });
+    }
+
+    res.status(201).json(sheet);
+  } catch (error) {
+    // Igual que en POST /sheets: el índice único (studentId, date) decide si ya existe.
+    if (error.code === 'P2002') {
+      return res
+        .status(409)
+        .json({ error: 'A sheet already exists for this student on this date' });
+    }
     console.error(error);
     res.status(500).json({ error: 'Internal server error' });
   }
