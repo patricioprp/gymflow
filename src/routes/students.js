@@ -235,4 +235,41 @@ router.get('/coaches/me/students', auth, requireRole('COACH'), async (req, res) 
   }
 });
 
+// GET /coaches/me/stats
+router.get('/coaches/me/stats', auth, requireRole('COACH'), async (req, res) => {
+  try {
+    // Planillas que armó el sistema para los alumnos que hoy tiene este profesor. Las que
+    // armó él mismo (source COACH) no cuentan: la métrica mide qué tan buena es la generación.
+    const where = { source: 'AI', student: { studentProfile: { coachId: req.user.id } } };
+
+    // Cinco COUNT en una transacción, así los números salen de la misma foto de los datos.
+    const [total, approvedWithoutChanges, approvedWithChanges, rejected, pendingReview] =
+      await prisma.$transaction([
+        prisma.dailySheet.count({ where }),
+        prisma.dailySheet.count({ where: { ...where, status: 'APPROVED', approvedWithoutChanges: true } }),
+        prisma.dailySheet.count({ where: { ...where, status: 'APPROVED', approvedWithoutChanges: false } }),
+        prisma.dailySheet.count({ where: { ...where, status: 'REJECTED' } }),
+        prisma.dailySheet.count({ where: { ...where, status: 'PENDING_REVIEW' } }),
+      ]);
+
+    // El porcentaje es sobre las que ya revisó: una planilla pendiente todavía no es ni un
+    // acierto ni un error del generador. Sin revisadas no hay porcentaje (null, no 0).
+    const reviewed = approvedWithoutChanges + approvedWithChanges + rejected;
+    const approvedWithoutChangesPct =
+      reviewed === 0 ? null : Math.round((approvedWithoutChanges / reviewed) * 1000) / 10;
+
+    res.status(200).json({
+      total,
+      approvedWithoutChanges,
+      approvedWithChanges,
+      rejected,
+      pendingReview,
+      approvedWithoutChangesPct,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;
