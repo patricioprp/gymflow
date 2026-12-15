@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "node --watch --env-file=.env src/server.js",
     "start": "node --env-file=.env src/server.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "db:up": "docker compose up -d --wait",
     "db:migrate": "prisma migrate dev && prisma generate",
     "db:seed": "prisma db seed",
