@@ -492,55 +492,59 @@ Authorization: Bearer {{otherStudentToken}}
 GET {{baseUrl}}/students/{{studentId}}/sheets
 Authorization: Bearer {{coachToken}}
 
-# ───────────────────────── Series con RPE ─────────────────────────
-# Usan las planillas aprobadas del seed (la última semana de student1). Requieren los logins.
+# ───────────────────────── RPE por ítem ─────────────────────────
+# Un registro por ítem de la planilla: cuánto le costó ese bloque (ejercicio + peso) en conjunto.
+# La última planilla aprobada de cada alumno del seed queda sin registrar: de ahí sale el ítem.
 
-### Planillas aprobadas de student1 en la última semana (de acá sale el ítem para registrar)
+### Planillas aprobadas de student1 en la última semana (la más reciente es la última del array)
 # @name recentSheets
 GET {{baseUrl}}/students/{{studentId}}/sheets?from={{$datetime "YYYY-MM-DD" -7 d}}&to={{$datetime "YYYY-MM-DD" -1 d}}
 Authorization: Bearer {{studentToken}}
 
-### Registrar una serie (201)
-POST {{baseUrl}}/sheet-items/{{recentSheets.response.body.$[0].items[0].id}}/logs
+### Registrar el RPE del primer ítem de la última planilla (201). Si lo corrés dos veces, 409.
+POST {{baseUrl}}/sheet-items/{{recentSheets.response.body.$[-1:].items[0].id}}/logs
 Authorization: Bearer {{studentToken}}
 Content-Type: application/json
 
 {
-  "setNumber": 1,
-  "reps": 5,
-  "weightKg": 100,
   "rpe": 8,
-  "notes": "La última repetición costó"
+  "notes": "La última serie costó bastante"
+}
+
+### ERROR 409: ese ítem ya tiene su RPE registrado (corré el anterior primero)
+POST {{baseUrl}}/sheet-items/{{recentSheets.response.body.$[-1:].items[0].id}}/logs
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{
+  "rpe": 9
 }
 
 ### ERROR 400: RPE 11
-POST {{baseUrl}}/sheet-items/{{recentSheets.response.body.$[0].items[0].id}}/logs
+POST {{baseUrl}}/sheet-items/{{recentSheets.response.body.$[-1:].items[1].id}}/logs
 Authorization: Bearer {{studentToken}}
 Content-Type: application/json
 
 {
-  "setNumber": 2,
-  "reps": 5,
-  "weightKg": 100,
   "rpe": 11
 }
 
 ### ERROR 403: student4 intenta registrar en la planilla de student1
-POST {{baseUrl}}/sheet-items/{{recentSheets.response.body.$[0].items[0].id}}/logs
+POST {{baseUrl}}/sheet-items/{{recentSheets.response.body.$[-1:].items[1].id}}/logs
 Authorization: Bearer {{otherStudentToken}}
 Content-Type: application/json
 
 {
-  "setNumber": 1,
-  "reps": 5,
   "rpe": 8
 }
 
-### Historial de series de student1 (filtros opcionales: exerciseId, from, to)
-GET {{baseUrl}}/students/{{studentId}}/logs?exerciseId={{recentSheets.response.body.$[0].items[0].exercise.id}}&from={{$datetime "YYYY-MM-DD" -14 d}}
+### Historial de RPE de student1 (filtros opcionales: exerciseId, from, to). Cada registro trae lo
+### planificado del ítem (orden, series, reps, peso): así se distinguen dos bloques del mismo día.
+GET {{baseUrl}}/students/{{studentId}}/logs?from={{$datetime "YYYY-MM-DD" -14 d}}
 Authorization: Bearer {{coachToken}}
 
-### Resumen de RPE por ejercicio (200). Con NODE_ENV=development mirá en la consola las queries (N+1).
+### Resumen de RPE por ejercicio (200). La sentadilla tiene el doble de registros que de sesiones
+### (dos bloques por día). Con NODE_ENV=development mirá en la consola las queries (N+1).
 GET {{baseUrl}}/students/{{studentId}}/rpe-summary
 Authorization: Bearer {{coachToken}}
 

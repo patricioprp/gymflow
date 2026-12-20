@@ -38,33 +38,17 @@ async function canSeeStudent(user, studentId) {
   return profile?.coachId === user.id;
 }
 
-// POST /sheet-items/:id/logs   body: { setNumber, reps, weightKg?, rpe, notes? }
+// POST /sheet-items/:id/logs   body: { rpe, notes? }
+// Un RPE por ítem: cuánto le costó ese bloque (ejercicio + peso) en conjunto, no cada serie.
 router.post('/sheet-items/:id/logs', auth, requireRole('STUDENT'), async (req, res) => {
   try {
     const { id } = req.params;
-    const { setNumber, reps, weightKg, rpe, notes } = req.body ?? {};
+    const { rpe, notes } = req.body ?? {};
 
     if (!UUID_REGEX.test(id)) {
       return res.status(404).json({ error: 'Sheet item not found' });
     }
 
-    if (!Number.isInteger(setNumber) || setNumber < 1 || setNumber > 20) {
-      return res.status(400).json({ error: 'setNumber must be an integer between 1 and 20' });
-    }
-    if (!Number.isInteger(reps) || reps < 1 || reps > 100) {
-      return res.status(400).json({ error: 'reps must be an integer greater than 0 (max 100)' });
-    }
-    // Opcional: sin peso es un ejercicio con el peso del cuerpo. 0 es válido (barra vacía
-    // descontada, máquina sin placas); negativo no.
-    if (
-      weightKg !== undefined &&
-      weightKg !== null &&
-      (typeof weightKg !== 'number' || !Number.isFinite(weightKg) || weightKg < 0 || weightKg > 9999.99)
-    ) {
-      return res
-        .status(400)
-        .json({ error: 'weightKg must be a number greater than or equal to 0 (max 9999.99), or null' });
-    }
     // Entero: la escala de RPE que usamos va de a un punto. 7.5 o "8" son 400.
     if (!Number.isInteger(rpe) || rpe < 1 || rpe > 10) {
       return res.status(400).json({ error: 'rpe must be an integer between 1 and 10' });
@@ -87,29 +71,26 @@ router.post('/sheet-items/:id/logs', auth, requireRole('STUDENT'), async (req, r
     if (!item) {
       return res.status(404).json({ error: 'Sheet item not found' });
     }
-    // El dueño sale de la base, no del body: un alumno no puede cargar series a otro.
+    // El dueño sale de la base, no del body: un alumno no puede cargar esfuerzo a otro.
     if (item.sheet.studentId !== req.user.id) {
-      return res.status(403).json({ error: 'You can only log sets in your own sheets' });
+      return res.status(403).json({ error: 'You can only log effort in your own sheets' });
     }
     // Solo se entrena lo que el profesor ya aprobó: un DRAFT todavía puede cambiar.
     if (item.sheet.status !== 'APPROVED') {
       return res.status(409).json({
-        error: `Sets can only be logged in APPROVED sheets (current status: ${item.sheet.status})`,
+        error: `Effort can only be logged in APPROVED sheets (current status: ${item.sheet.status})`,
       });
     }
     // La columna es DATE y la guardamos a las 00:00 UTC; comparamos contra "hoy" en UTC
     // con el mismo formato. Ojo con la zona horaria (TD-38).
     const today = new Date(new Date().toISOString().slice(0, 10));
     if (item.sheet.date > today) {
-      return res.status(409).json({ error: 'Cannot log sets for a future sheet' });
+      return res.status(409).json({ error: 'Cannot log effort for a future sheet' });
     }
 
     const log = await prisma.exerciseLog.create({
       data: {
         sheetItemId: id,
-        setNumber,
-        reps,
-        weightKg: weightKg ?? null,
         rpe,
         notes: notes?.trim() || null,
       },
@@ -117,6 +98,11 @@ router.post('/sheet-items/:id/logs', auth, requireRole('STUDENT'), async (req, r
 
     res.status(201).json(log);
   } catch (error) {
+    // Como en las planillas, no preguntamos antes si ya hay registro: el índice único de
+    // sheet_item_id decide, y así dos requests simultáneos no pueden crear dos.
+    if (error.code === 'P2002') {
+      return res.status(409).json({ error: 'Effort for this sheet item was already logged' });
+    }
     console.error(error);
     res.status(500).json({ error: 'Internal server error' });
   }
@@ -159,16 +145,23 @@ router.get('/students/:id/logs', auth, async (req, res) => {
           sheet: { studentId: id, date: { gte: from, lte: to } },
         },
       },
+      // El registro solo tiene el RPE: lo planificado (series, reps, peso, orden) viene del ítem,
+      // y es lo que permite distinguir dos bloques del mismo ejercicio en el mismo día.
       include: {
         sheetItem: {
           select: {
+            order: true,
+            sets: true,
+            reps: true,
+            weightKg: true,
             targetRpe: true,
             exercise: { select: { id: true, name: true } },
             sheet: { select: { id: true, date: true } },
           },
         },
       },
-      orderBy: [{ loggedAt: 'asc' }, { setNumber: 'asc' }],
+      // Por día de entrenamiento y, dentro del día, en el orden en que se hicieron los bloques.
+      orderBy: [{ sheetItem: { sheet: { date: 'asc' } } }, { sheetItem: { order: 'asc' } }],
     });
 
     res.status(200).json(logs);
@@ -195,7 +188,7 @@ router.get('/students/:id/rpe-summary', auth, async (req, res) => {
     // de otra por el await dentro del for. Con 20 ejercicios son 21 viajes a la base para
     // algo que un solo GROUP BY resuelve.
     const exercises = await prisma.exercise.findMany({
-      where: { sheetItems: { some: { sheet: { studentId: id }, logs: { some: {} } } } },
+      where: { sheetItems: { some: { sheet: { studentId: id }, log: { isNot: null } } } },
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     });
@@ -210,14 +203,15 @@ router.get('/students/:id/rpe-summary', auth, async (req, res) => {
 
       // El promedio se calcula en Node: traemos todas las filas para quedarnos con un número.
       const totalRpe = logs.reduce((sum, log) => sum + log.rpe, 0);
-      // Una sesión = una planilla (un día de entrenamiento), no una serie.
+      // Una sesión = una planilla (un día de entrenamiento). Puede haber más registros que
+      // sesiones: un día con dos bloques del mismo ejercicio (dos pesos) aporta dos.
       const sessions = new Set(logs.map((log) => log.sheetItem.sheetId)).size;
 
       summary.push({
         exerciseId: exercise.id,
         exerciseName: exercise.name,
         sessions,
-        sets: logs.length,
+        logs: logs.length,
         // Un decimal alcanza: el RPE se registra de a un punto.
         averageRpe: Math.round((totalRpe / logs.length) * 10) / 10,
       });

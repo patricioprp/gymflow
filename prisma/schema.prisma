@@ -152,6 +152,9 @@ model DailySheet {
   @@map("daily_sheets")
 }
 
+// Un bloque de trabajo: un ejercicio con un peso. Si el mismo ejercicio se hace con dos pesos
+// el mismo día (por ejemplo, 5×5 pesado y después 3×8 más liviano), son dos ítems distintos
+// del mismo ejercicio, y `order` dice cuál se levanta primero.
 model SheetItem {
   id         String     @id @default(uuid()) @db.Uuid
   sheetId    String     @map("sheet_id") @db.Uuid
@@ -171,32 +174,30 @@ model SheetItem {
   // mano en la migración add_rpe_check_constraints (Prisma no sabe declarar CHECKs).
   targetRpe  Int        @map("target_rpe")
 
-  logs ExerciseLog[]
+  // Como mucho un registro de esfuerzo por ítem (lo garantiza el @unique de ExerciseLog).
+  log ExerciseLog?
 
   // Igual que con coach_id: traer los ítems de una planilla filtra por sheet_id.
   @@index([sheetId])
   @@map("sheet_items")
 }
 
-// Una serie que el alumno hizo de verdad: lo planificado vive en SheetItem, lo realizado
-// acá. Puede haber diferencias (menos reps, otro peso) y justamente eso es lo que importa.
+// Cuánto le costó al alumno un ítem de la planilla: un solo RPE por bloque (ejercicio + peso),
+// no uno por serie. Lo planificado vive en SheetItem; acá, lo que sintió al hacerlo.
 model ExerciseLog {
   id          String    @id @default(uuid()) @db.Uuid
-  sheetItemId String    @map("sheet_item_id") @db.Uuid
-  // Cascade: si el ítem desaparece (por ejemplo, el profesor reemplaza los ítems), sus
-  // series registradas no tienen a qué ejercicio ni planilla pertenecer.
+  // @unique: un registro por ítem, garantizado por la base. Un doble click en la app no puede
+  // duplicarlo (la segunda inserción falla con P2002). El índice único también sirve para
+  // las búsquedas por ítem, así que no hace falta otro @@index.
+  sheetItemId String    @unique @map("sheet_item_id") @db.Uuid
+  // Cascade: si el ítem desaparece (por ejemplo, el profesor reemplaza los ítems), su
+  // registro no tiene a qué ejercicio ni planilla pertenecer.
   sheetItem   SheetItem @relation(fields: [sheetItemId], references: [id], onDelete: Cascade)
-  setNumber   Int       @map("set_number")
-  reps        Int
-  // Mismo motivo que en SheetItem: Decimal para guardar 82.5 exacto. null = peso corporal.
-  weightKg    Decimal?  @map("weight_kg") @db.Decimal(6, 2)
   // Entre 1 y 10: CHECK en la base (migración add_rpe_check_constraints) además de la ruta.
   rpe         Int
+  // Para lo que no entra en un número: "no llegué a las 8 reps en la última serie".
   notes       String?
   loggedAt    DateTime  @default(now()) @map("logged_at")
 
-  // Todas las consultas de logs llegan por el ítem: las series de un ítem, o los logs de
-  // un alumno haciendo join con sheet_items.
-  @@index([sheetItemId])
   @@map("exercise_logs")
 }

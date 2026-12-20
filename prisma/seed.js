@@ -186,10 +186,14 @@ const LEVEL_FACTOR = { BEGINNER: 0.6, INTERMEDIATE: 1, ADVANCED: 1.35 };
 const GOAL_FACTOR = { STRENGTH: 1.1, HYPERTROPHY: 1, FAT_LOSS: 0.8, GENERAL_FITNESS: 0.85 };
 
 // Cada objetivo tiene varios "días tipo" que se van rotando: [ejercicio, series, reps, RPE].
+// Un quinto valor opcional es el factor de peso respecto del de referencia: sirve para repetir
+// el ejercicio en el mismo día con menos carga (primero el bloque pesado, después el liviano).
 const ROUTINES = {
   STRENGTH: [
     [
       ['Sentadilla con barra', 5, 5, 8],
+      // Mismo ejercicio, segundo bloque: 3 × 8 con el 80 % del peso, después del 5 × 5.
+      ['Sentadilla con barra', 3, 8, 7, 0.8],
       ['Press de banca plano', 5, 5, 8],
       ['Remo con barra', 4, 6, 8],
       ['Face pull', 3, 12, 7],
@@ -206,6 +210,7 @@ const ROUTINES = {
   HYPERTROPHY: [
     [
       ['Press de banca plano', 4, 8, 8],
+      ['Press de banca plano', 2, 12, 8, 0.75],
       ['Press inclinado con mancuernas', 4, 10, 8],
       ['Aperturas en polea', 3, 12, 8],
       ['Elevaciones laterales', 4, 12, 8],
@@ -276,7 +281,7 @@ function roundWeight(kg) {
 }
 
 // Sobrecarga progresiva: +2.5 % por semana sobre el peso de la primera.
-function weightFor(exerciseName, profile, weekIndex) {
+function weightFor(exerciseName, profile, weekIndex, factor = 1) {
   const base = BASE_WEIGHT_KG[exerciseName];
   if (base === null) {
     return null;
@@ -285,6 +290,7 @@ function weightFor(exerciseName, profile, weekIndex) {
     base *
     LEVEL_FACTOR[profile.experienceLevel] *
     GOAL_FACTOR[profile.goal] *
+    factor *
     (1 + 0.025 * weekIndex);
   return roundWeight(kg);
 }
@@ -300,7 +306,7 @@ const today = new Date(new Date().toISOString().slice(0, 10));
 let sheetCount = 0;
 
 // ---------------------------------------------------------------------------------
-// Series registradas (exercise_logs) para cada planilla aprobada del historial.
+// Esfuerzo registrado (exercise_logs): un RPE por ítem de cada planilla aprobada del historial.
 // El RPE real varía por alumno a propósito: J7 lo va a usar para ajustar las planillas.
 // ---------------------------------------------------------------------------------
 
@@ -322,41 +328,27 @@ function clampRpe(value) {
   return Math.min(10, Math.max(1, value));
 }
 
-// Arma las series de una planilla: una fila por serie planificada de cada ítem.
+// Arma los registros de una planilla: uno por ítem, con el RPE de ese bloque completo.
 function buildLogs(sheet, email, session) {
   const offset = RPE_OFFSET_BY_EMAIL[email] ?? 0;
   const jitter = offset === 0 ? SESSION_JITTER[session % SESSION_JITTER.length] : 0;
-  // Entrena a las 19 hs UTC (16 hs en Argentina) y tarda ~3 minutos por serie.
+  // Entrena desde las 19 hs UTC (16 hs en Argentina), ~3 minutos por serie. Cada registro se
+  // carga al terminar su bloque, así que la hora avanza según las series de cada ítem.
   let loggedAt = new Date(sheet.date.getTime() + 19 * HOUR_MS);
-  const logs = [];
 
-  for (const item of sheet.items) {
-    for (let setNumber = 1; setNumber <= item.sets; setNumber++) {
-      // La fatiga se acumula: la primera serie se siente un punto más liviana y la última
-      // un punto más pesada que el promedio. Para 3 series: -1, 0, +1.
-      const fatigue = Math.round(((setNumber - (item.sets + 1) / 2) / item.sets) * 2);
-      const rpe = clampRpe(item.targetRpe + offset + jitter + fatigue);
-      // A quien le cuesta, en la última serie le falta una repetición.
-      const isStrugglingLastSet = offset > 0 && setNumber === item.sets;
-
-      logs.push({
-        sheetItemId: item.id,
-        setNumber,
-        reps: isStrugglingLastSet ? item.reps - 1 : item.reps,
-        weightKg: item.weightKg,
-        rpe,
-        notes: isStrugglingLastSet ? 'No llegué a la última repetición.' : null,
-        loggedAt,
-      });
-
-      loggedAt = new Date(loggedAt.getTime() + 3 * MINUTE_MS);
-    }
-  }
-
-  return logs;
+  return sheet.items.map((item) => {
+    loggedAt = new Date(loggedAt.getTime() + item.sets * 3 * MINUTE_MS);
+    return {
+      sheetItemId: item.id,
+      rpe: clampRpe(item.targetRpe + offset + jitter),
+      // A quien le cuesta no le alcanza para completar todo lo planificado.
+      notes: offset > 0 ? 'No llegué a todas las repeticiones de la última serie.' : null,
+      loggedAt,
+    };
+  });
 }
 
-// Se juntan todos y se insertan con un solo createMany al final: son miles de filas.
+// Se juntan todos y se insertan con un solo createMany al final: son cientos de filas.
 // No hace falta borrar los de corridas anteriores: el deleteMany de planillas de arriba
 // se los lleva en cascada (planilla → ítems → logs).
 const exerciseLogs = [];
@@ -366,6 +358,10 @@ for (const { email, coachEmail, ...profile } of profiles) {
   const coachId = usersByEmail[coachEmail].id;
   const routine = ROUTINES[profile.goal];
   let session = 0;
+  // Los registros de cada planilla se agregan recién al crear la siguiente: así la última de
+  // cada alumno queda sin registrar, como si todavía no hubiera cargado su último entrenamiento.
+  // Sirve para probar POST /sheet-items/:id/logs sobre datos del seed.
+  let previousLogs = [];
 
   // De hace 28 días hasta ayer: la planilla de hoy todavía no está aprobada.
   for (let daysAgo = WEEKS * 7; daysAgo >= 1; daysAgo--) {
@@ -391,12 +387,12 @@ for (const { email, coachEmail, ...profile } of profiles) {
         createdAt: new Date(date.getTime() - 14 * HOUR_MS),
         reviewedAt: new Date(date.getTime() - 12 * HOUR_MS),
         items: {
-          create: dayTemplate.map(([name, sets, reps, targetRpe], index) => ({
+          create: dayTemplate.map(([name, sets, reps, targetRpe, factor], index) => ({
             exerciseId: exercisesByName[name].id,
             order: index + 1,
             sets,
             reps,
-            weightKg: weightFor(name, profile, weekIndex),
+            weightKg: weightFor(name, profile, weekIndex, factor),
             targetRpe,
           })),
         },
@@ -405,7 +401,8 @@ for (const { email, coachEmail, ...profile } of profiles) {
       include: { items: { orderBy: { order: 'asc' } } },
     });
 
-    exerciseLogs.push(...buildLogs(sheet, email, session));
+    exerciseLogs.push(...previousLogs);
+    previousLogs = buildLogs(sheet, email, session);
 
     session++;
     sheetCount++;
@@ -416,7 +413,9 @@ console.log(`Seed OK: ${sheetCount} planillas históricas aprobadas (últimas ${
 
 await prisma.exerciseLog.createMany({ data: exerciseLogs });
 
-console.log(`Seed OK: ${exerciseLogs.length} series registradas (exercise_logs) en esas planillas.`);
+console.log(
+  `Seed OK: ${exerciseLogs.length} registros de RPE (exercise_logs); la última planilla de cada alumno queda sin registrar.`,
+);
 
 // Cerramos el pool de conexiones; si no, el proceso queda vivo esperando.
 await prisma.$disconnect();

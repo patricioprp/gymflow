@@ -87,7 +87,8 @@ async function findMissingExerciseId(items) {
 }
 
 // Pasa los ítems del body al formato de la tabla. El orden lo pone el servidor según la
-// posición en el array: así nunca hay dos ítems con el mismo order.
+// posición en el array: así nunca hay dos ítems con el mismo order. El mismo exerciseId puede
+// venir dos veces a propósito (dos bloques con distinto peso), y el array dice cuál va primero.
 function toItemRows(items) {
   return items.map((item, index) => ({
     exerciseId: item.exerciseId,
