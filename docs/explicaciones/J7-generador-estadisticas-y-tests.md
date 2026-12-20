@@ -2,6 +2,11 @@
 
 **Nivel:** Junior (cierre del nivel)
 
+> **Actualizado después de la revisión de J6.** J6 pasó de guardar un RPE por serie a guardar **un RPE
+> por ítem** de la planilla, y un ítem es un **bloque** (ejercicio + peso): si el mismo ejercicio se
+> hace con dos pesos el mismo día, son dos ítems. Por eso la generación ahora **empareja bloque con
+> bloque** (ver [Bloques: comparar cada uno con su par](#bloques-comparar-cada-uno-con-su-par)).
+
 ## Qué se construyó y por qué
 
 Hasta J6 el profesor armaba cada planilla a mano y el alumno registraba su RPE. En J7 el sistema usa
@@ -10,7 +15,7 @@ revisarlas. La métrica clave del producto (% de planillas aprobadas sin modific
 puede medir, porque existen planillas que no escribió el profesor.
 
 - **`src/utils/progression.js`** — reglas de progresión como funciones puras:
-  - `adjustItem(item, recentLogs)`: mira el RPE promedio de las **últimas 2 sesiones** de ese ejercicio
+  - `adjustItem(item, recentLogs)`: mira el RPE promedio de las **últimas 2 sesiones** de ese bloque
     contra el `targetRpe` del ítem.
 
     | Situación | Qué cambia |
@@ -19,12 +24,13 @@ puede medir, porque existen planillas que no escribió el profesor.
     | Promedio **1 o más punto por encima** (difícil) | Peso **−5 %**, redondeado a 2,5 kg |
     | En rango (entre −2 y +1, sin incluir los extremos) | Mismo peso, **+1 repetición** (máximo 12) |
     | **3 sesiones seguidas con RPE ≥ 9** (descarga, tiene prioridad) | Peso **−10 %** y `targetRpe` **6** |
-    | Sin series registradas | El ítem se repite igual |
+    | Sin RPE registrado para ese bloque | El ítem se repite igual |
 
-  - `isDeloadNeeded(logs)`: ¿las últimas 3 sesiones tuvieron RPE promedio de 9 o más?
+  - `isDeloadNeeded(logs)`: ¿las últimas 3 sesiones de ese bloque tuvieron RPE 9 o más?
 - **`src/utils/generateSheet.js`** — `generateSheet(studentId, date)`: toma la última planilla
-  aprobada antes de `date` como plantilla, busca las series recientes de cada ejercicio, aplica
-  `adjustItem` y crea la planilla nueva con `source: AI` y `status: PENDING_REVIEW`.
+  aprobada antes de `date` como plantilla, busca el RPE reciente de cada bloque (el 1.º bloque de
+  sentadilla contra los 1.º bloques de días anteriores, el 2.º contra los 2.º), aplica `adjustItem` y
+  crea la planilla nueva con `source: AI` y `status: PENDING_REVIEW`.
 - **`POST /students/:id/sheets/generate`** (COACH del alumno o ADMIN), body `{ date }`. Síncrono,
   dentro del request. 409 si ya hay planilla ese día (o si no hay ninguna aprobada para usar de base).
 - **`src/jobs/nightlyGeneration.js`** — cron con `node-cron`: todos los días a las 23:00 de Buenos
@@ -32,41 +38,61 @@ puede medir, porque existen planillas que no escribió el profesor.
   `CRON_ENABLED=false` lo apaga.
 - **`GET /coaches/me/stats`** — sobre las planillas `AI` de sus alumnos: total, aprobadas sin cambios,
   con cambios, rechazadas, pendientes y el % sin cambios.
-- **Tests** con Vitest y Supertest contra una base separada `gymflow_test`: 26 tests (16 unitarios de
-  las reglas y 10 de integración).
+- **Tests** con Vitest y Supertest contra una base separada `gymflow_test`: 27 tests (16 unitarios de
+  las reglas y 11 de integración).
 - **README** reescrito (levantar todo desde cero, usuarios, endpoints), **`requests.http`** con la
   sección nueva, y el [resumen del nivel junior](nivel-junior-resumen.md).
 
 ### Antes y después con los alumnos del seed
 
-La plantilla es la última planilla aprobada (14/12) y la generada es la del 16/12:
+La plantilla es la última planilla aprobada de cada alumno y la generada es la del lunes 21/12. Entre
+paréntesis, el RPE de ese mismo bloque en las dos últimas sesiones que lo registraron:
 
 ```
-=== student2 (le resulta fácil) | plantilla 2026-12-14 -> generada 2026-12-16 (AI, PENDING_REVIEW)
-Jalón al pecho                  4x10 60kg @8       -> 4x10 62.5kg @8     (RPE prom. 6)
-Remo con barra                  4x8 65kg @8        -> 4x8 67.5kg @8      (RPE prom. 6)
-Remo con mancuerna a una mano   3x10 27.5kg @8     -> 3x10 30kg @8       (RPE prom. 6)
-Face pull                       3x15 19kg @7       -> 3x15 20kg @7       (RPE prom. 5)
-Curl de bíceps con barra        3x10 32.5kg @8     -> 3x10 35kg @8       (RPE prom. 6)
-Curl martillo                   3x12 15kg @8       -> 3x12 15kg @8       (RPE prom. 6)
+=== student2 (le resulta fácil) | plantilla 2026-12-19 -> generada 2026-12-21 (AI, PENDING_REVIEW)
+1. Jalón al pecho                  4x10 60kg @8        -> 4x10 62.5kg @8      (RPE últimas 2: 6, 6)
+2. Remo con barra                  4x8 65kg @8         -> 4x8 67.5kg @8       (RPE últimas 2: 6, 6)
+3. Remo con mancuerna a una mano   3x10 27.5kg @8      -> 3x10 30kg @8        (RPE últimas 2: 6, 6)
+4. Face pull                       3x15 19kg @7        -> 3x15 20kg @7        (RPE últimas 2: 5, 5)
+5. Curl de bíceps con barra        3x10 32.5kg @8      -> 3x10 35kg @8        (RPE últimas 2: 6, 6)
+6. Curl martillo                   3x12 15kg @8        -> 3x12 15kg @8        (RPE últimas 2: 6, 6)
 
-=== student3 (le cuesta) | plantilla 2026-12-14 -> generada 2026-12-16 (AI, PENDING_REVIEW)
-Peso muerto rumano              3x12 42.5kg @7     -> 3x12 40kg @7       (RPE prom. 8)
-Flexiones de brazos             3x10 —kg @7        -> 3x10 —kg @7        (RPE prom. 8)
-Remo con mancuerna a una mano   3x12 13.5kg @7     -> 3x12 12.5kg @7     (RPE prom. 8)
-Elevaciones laterales           3x15 4.5kg @6      -> 3x15 4.5kg @6      (RPE prom. 7)
-Swing con kettlebell            3x15 8.5kg @7      -> 3x15 7.5kg @7      (RPE prom. 8)
+=== student3 (le cuesta) | plantilla 2026-12-18 -> generada 2026-12-21 (AI, PENDING_REVIEW)
+1. Peso muerto rumano              3x12 42.5kg @7      -> 3x12 40kg @7        (RPE últimas 2: 8, 8)
+2. Flexiones de brazos             3x10 —kg @7         -> 3x10 —kg @7         (RPE últimas 2: 8, 8)
+3. Remo con mancuerna a una mano   3x12 13.5kg @7      -> 3x12 12.5kg @7      (RPE últimas 2: 8, 8)
+4. Elevaciones laterales           3x15 4.5kg @6       -> 3x15 4.5kg @6       (RPE últimas 2: 7, 7)
+5. Swing con kettlebell            3x15 8.5kg @7       -> 3x15 7.5kg @7       (RPE últimas 2: 8, 8)
 
-=== student1 (en rango) | plantilla 2026-12-14 -> generada 2026-12-17
-Peso muerto rumano              4x5 127.5kg @8     -> 4x6 127.5kg @8     (RPE prom. 8)
-Press militar                   5x5 67.5kg @8      -> 5x6 67.5kg @8      (RPE prom. 8)
-Dominadas                       4x6 —kg @8         -> 4x7 —kg @8         (RPE prom. 8)
+=== student1 (en rango) | plantilla 2026-12-18 -> generada 2026-12-21 (AI, PENDING_REVIEW)
+1. Peso muerto rumano              4x5 127.5kg @8      -> 4x6 127.5kg @8      (RPE últimas 2: 7, 9)
+2. Press militar                   5x5 67.5kg @8       -> 5x6 67.5kg @8       (RPE últimas 2: 7, 9)
+3. Dominadas                       4x6 —kg @8          -> 4x7 —kg @8          (RPE últimas 2: 7, 9)
+4. Curl de bíceps con barra        3x8 47.5kg @7       -> 3x9 47.5kg @7       (RPE últimas 2: 6, 8)
+5. Extensión de tríceps en polea   3x10 40kg @7        -> 3x11 40kg @7        (RPE últimas 2: 6, 8)
 ```
 
-Tres cosas para mirar:
+Ninguna de esas plantillas tiene un ejercicio en dos bloques, así que para verlo se generó la planilla
+de student2 del 10/12: el 9/12 fue su día de press de banca (dos bloques) y el 10 no entrena.
+
+```
+=== student2 | plantilla 2026-12-09 -> generada 2026-12-10 (AI, PENDING_REVIEW)
+1. Press de banca plano            4x8 72.5kg @8       -> 4x8 75kg @8         (RPE últimas 2: 6, 6)
+2. Press de banca plano            2x12 55kg @8        -> 2x12 57.5kg @8      (RPE últimas 2: 6, 6)
+3. Press inclinado con mancuernas  4x10 25kg @8        -> 4x10 27.5kg @8      (RPE últimas 2: 6, 6)
+...
+```
+
+Cada bloque de press de banca se ajustó sobre **su** peso (72,5 → 75 y 55 → 57,5) y el orden se
+mantuvo: primero el pesado. El caso en que los dos bloques van para lados distintos (uno fácil y otro
+difícil) no aparece en el seed; lo cubre un test de integración.
+
+En student1, el promedio de 7 y 9 da 8, justo el objetivo: queda en rango y suma una repetición.
+
+Tres cosas para mirar en la primera tabla:
 
 - **Curl martillo** no sube: 15 × 1,05 = 15,75, y el escalón de 2,5 kg más cercano es 15. Con pesos
-  chicos el +5 % redondeado no alcanza para moverse (TD-47).
+  chicos el +5 % redondeado no alcanza para moverse (TD-48).
 - **Elevaciones laterales** no baja: 4,5 × 0,95 = 4,275 → el escalón más cercano es **5**, o sea
   *subir*. El código lo detecta y deja el peso como estaba.
 - **Flexiones** (peso corporal, `weightKg: null`) no cambia aunque le cueste: no hay kilos para tocar.
@@ -76,7 +102,7 @@ Tres cosas para mirar:
 ### Función pura
 Una función es **pura** si su resultado depende solo de sus argumentos y no tiene efectos secundarios:
 no lee la base, no mira la hora, no modifica lo que recibe. `adjustItem` es pura: le pasás un ítem y
-unas series y siempre devuelve lo mismo. Ventajas concretas:
+unos RPE y siempre devuelve lo mismo. Ventajas concretas:
 
 - Se testea con objetos armados a mano, sin base ni servidor: los 16 tests unitarios corren en unas decenas de milisegundos.
 - Se puede reusar desde cualquier lado (la ruta, el cron, un script).
@@ -85,10 +111,24 @@ unas series y siempre devuelve lo mismo. Ventajas concretas:
 La parte "impura" (consultar la base, insertar) quedó en `generateSheet.js`. Separar el cálculo de la
 entrada/salida es la idea que el nivel semi-senior va a llevar al resto del código.
 
-### Sesión vs. serie
-Una **serie** es una fila de `exercise_logs`. Una **sesión** es un día de entrenamiento. Las reglas
-hablan de sesiones ("las últimas 2"), así que primero se agrupan las series por día y se promedia cada
-día; después se promedian esos promedios. Así un día con 5 series no pesa más que uno con 3.
+### Bloques: comparar cada uno con su par
+Desde la revisión de J6, cada ítem de la planilla tiene **un** RPE registrado, el de ese bloque
+completo. Una **sesión** es un día de entrenamiento. Si en un día la sentadilla aparece dos veces (5 × 5
+pesado y 3 × 8 liviano), son dos bloques con dos RPE, y mezclarlos daría un número que no describe
+ninguno de los dos.
+
+Por eso `generateSheet` numera los bloques de cada ejercicio dentro del día (0 = el primero, 1 = el
+segundo) y compara cada ítem de la plantilla con **el mismo número de bloque** en días anteriores:
+
+```
+historial de sentadilla           plantilla
+2026-12-14  blocks: [8, 7]        1. Sentadilla 5×5 → mira 8, 8, 8  (bloque 0)
+2026-12-10  blocks: [8, 7]        2. Sentadilla 3×8 → mira 7, 7, 7  (bloque 1)
+2026-12-07  blocks: [8, 7]
+```
+
+Los días en que ese bloque no existió o no se registró se saltean. Si un ejercicio que siempre se hizo
+en un bloque ahora tiene dos, el segundo no tiene historial y se repite igual.
 
 ### Redondeo a un escalón
 `Math.round(x / 2.5) * 2.5` lleva cualquier número al múltiplo de 2,5 más cercano: dividís para contar
@@ -100,14 +140,14 @@ día; después se promedian esos promedios. Así un día con 5 series no pesa m�
 espera** a que termine todo el trabajo para recibir la respuesta. Hoy son milisegundos, pero si la
 generación tardara segundos (por ejemplo, llamando a un modelo de IA) el request quedaría colgado,
 ocupando una conexión y expuesto a *timeouts* del proxy. La alternativa es responder `202 Accepted`,
-encolar el trabajo y que otro proceso lo haga (TD-41).
+encolar el trabajo y que otro proceso lo haga (TD-42).
 
 ### Cron
 Un **cron** es una tarea que corre sola según un calendario. La expresión `0 23 * * *` se lee por
 posiciones: minuto `0`, hora `23`, cualquier día del mes, cualquier mes, cualquier día de la semana.
 `node-cron` mantiene un timer dentro del proceso de Node y ejecuta la función cuando toca.
 
-El problema de tenerlo **dentro del proceso de la API** (TD-42):
+El problema de tenerlo **dentro del proceso de la API** (TD-43):
 
 - Con 2 instancias de la API hay 2 crons: la generación corre dos veces.
 - Si el proceso se está reiniciando a las 23:00, esa noche no corre, y nadie se entera.
@@ -145,14 +185,14 @@ test. Usamos `gymflow_test` en el mismo Postgres de Docker:
    depende de lo que dejó otro.
 
 Como todos los archivos comparten la misma base, corren de a uno (`fileParallelism: false`). Esa es la
-deuda TD-45.
+deuda TD-46.
 
 ## Recorrido archivo por archivo
 
 | Archivo | Qué hay |
 |---------|---------|
-| `src/utils/progression.js` | **Nuevo.** `adjustItem` e `isDeloadNeeded`, más dos helpers privados: `sessionAverages` (agrupa por día y ordena de más nuevo a más viejo) y `changeWeight` (porcentaje + redondeo que nunca va para el lado contrario). |
-| `src/utils/generateSheet.js` | **Nuevo.** `generateSheet(studentId, date)`: plantilla, series recientes por ítem (`findRecentLogs`), ajuste y create anidado. Devuelve `null` si no hay plantilla y deja escapar el P2002 para que decida quien llama. |
+| `src/utils/progression.js` | **Nuevo.** `adjustItem` e `isDeloadNeeded`, más dos helpers privados: `sessionRpes` (ordena los RPE de más nuevo a más viejo) y `changeWeight` (porcentaje + redondeo que nunca va para el lado contrario). |
+| `src/utils/generateSheet.js` | **Nuevo.** `generateSheet(studentId, date)`: plantilla, historial por ejercicio (`findExerciseHistory`, una consulta por ejercicio), RPE del bloque que corresponde (`recentLogsForBlock`), ajuste y create anidado. Devuelve `null` si no hay plantilla y deja escapar el P2002 para que decida quien llama. |
 | `src/routes/sheets.js` | Ruta `POST /students/:id/sheets/generate`: valida id y fecha, chequea pertenencia (403 al profesor ajeno, 404 al admin si el alumno no existe), llama a `generateSheet` y traduce `null` y P2002 a 409. |
 | `src/jobs/nightlyGeneration.js` | **Nuevo.** `runNightlyGeneration(now)` (exportada para poder correrla a mano o en un test) y `startNightlyGeneration()` que la programa con `node-cron`. |
 | `src/server.js` | Arranca el cron salvo que `CRON_ENABLED` sea `false`. |
@@ -163,10 +203,10 @@ deuda TD-45.
 | `tests/globalSetup.js` | **Nuevo.** `prisma migrate deploy` contra la base de test. |
 | `tests/helpers/db.js` | **Nuevo.** `resetDb()` con `TRUNCATE` y una guarda que explota si la URL no es la de test. |
 | `tests/helpers/factories.js` | **Nuevo.** `createUser`, `createStudent` (con perfil) y `loginAs` (login real por HTTP). |
-| `tests/unit/progression.test.js` | **Nuevo.** Los cuatro casos de la tabla, sin datos, redondeo, tope de 12, peso corporal y `isDeloadNeeded`. |
+| `tests/unit/progression.test.js` | **Nuevo.** Los cuatro casos de la tabla, sin datos, redondeo, tope de 12, peso corporal y `isDeloadNeeded` (incluido con logs desordenados). |
 | `tests/integration/auth.test.js` | **Nuevo.** Login correcto, contraseña incorrecta y email inexistente. |
 | `tests/integration/permissions.test.js` | **Nuevo.** Alumno que mira el perfil de otro (403), alumno que intenta generar (403) y sin token (401). |
-| `tests/integration/generate.test.js` | **Nuevo.** Genera y verifica que el peso subió (RPE bajo) y bajó (RPE alto); 409, 403 de otro profesor y admin. |
+| `tests/integration/generate.test.js` | **Nuevo.** Genera y verifica que el peso subió (RPE bajo) y bajó (RPE alto); dos bloques del mismo ejercicio que se ajustan cada uno por su lado; 409, 403 de otro profesor y admin. |
 | `package.json` | `node-cron`, `vitest`, `supertest` y los scripts `test` y `test:watch`. |
 | `README.md`, `requests.http` | Documentación y requests de ejemplo. |
 
@@ -190,7 +230,7 @@ export function adjustItem(item, recentLogs) {
     return next;
   }
 
-  const lastSessions = sessionAverages(recentLogs).slice(0, SESSIONS_TO_COMPARE);
+  const lastSessions = sessionRpes(recentLogs).slice(0, SESSIONS_TO_COMPARE);
   const averageRpe = lastSessions.reduce((sum, rpe) => sum + rpe, 0) / lastSessions.length;
   const difference = averageRpe - item.targetRpe;
 
@@ -215,7 +255,7 @@ export function adjustItem(item, recentLogs) {
 - La **descarga va antes** que el resto: si viene de 3 sesiones a RPE 9+, el promedio de las últimas 2
   también daría "difícil" (−5 %), pero lo que corresponde es la descarga (−10 % y RPE 6). El `return`
   temprano evita que las otras reglas la pisen.
-- `slice(0, 2)`: `sessionAverages` ya devuelve de la más nueva a la más vieja, así que nos quedamos
+- `slice(0, 2)`: `sessionRpes` ya devuelve de la más nueva a la más vieja, así que nos quedamos
   con las 2 últimas sesiones aunque nos pasen 3 (las pasamos para la descarga).
 - `difference`: negativo = le costó menos de lo planeado. Los tres `if` cubren los tres rangos; los
   extremos (`-2` y `1`) están incluidos en "fácil" y "difícil", como dice el prompt ("2 o más",
@@ -236,51 +276,70 @@ function changeWeight(weightKg, percent) {
 - La segunda línea es la que salva el caso de 4,5 kg: bajar un 5 % da 4,275, el escalón más cercano es
   5, y sin el `Math.min` una planilla para alguien a quien le cuesta le **subiría** el peso. Con la
   guarda, una baja nunca termina más pesada y una suba nunca termina más liviana. (Que en esos casos
-  no se mueva es la deuda TD-47.)
+  no se mueva es la deuda TD-48.)
 
-### 3. La ruta de generación: permisos y los dos 409
+### 3. Emparejar bloque con bloque en `generateSheet`
 
 ```js
-router.post('/students/:id/sheets/generate', auth, requireRole('COACH', 'ADMIN'), async (req, res) => {
-  try {
-    // ...validación de id y fecha...
-    const profile = await prisma.studentProfile.findUnique({ where: { userId: id } });
-    if (req.user.role === 'COACH' && profile?.coachId !== req.user.id) {
-      return res.status(403).json({ error: 'You can only generate sheets for your own students' });
-    }
-    if (!profile) {
-      return res.status(404).json({ error: 'Student not found' });
-    }
+async function findExerciseHistory(studentId, exerciseId, beforeDate) {
+  const items = await prisma.sheetItem.findMany({
+    where: { exerciseId, sheet: { studentId, date: { lt: beforeDate } } },
+    orderBy: [{ sheet: { date: 'desc' } }, { order: 'asc' }],
+    select: { sheetId: true, sheet: { select: { date: true } }, log: { select: { rpe: true } } },
+  });
 
-    const sheet = await generateSheet(id, sheetDate);
-
-    if (!sheet) {
-      return res
-        .status(409)
-        .json({ error: 'The student has no approved sheet before this date to use as a template' });
+  const sessions = new Map();
+  for (const item of items) {
+    if (!sessions.has(item.sheetId)) {
+      sessions.set(item.sheetId, { date: item.sheet.date, blocks: [] });
     }
-
-    res.status(201).json(sheet);
-  } catch (error) {
-    if (error.code === 'P2002') {
-      return res
-        .status(409)
-        .json({ error: 'A sheet already exists for this student on this date' });
-    }
-    // ...500...
+    sessions.get(item.sheetId).blocks.push(item.log ? item.log.rpe : null);
   }
-});
+  return [...sessions.values()];
+}
+
+function recentLogsForBlock(history, blockIndex) {
+  return history
+    .filter((session) => typeof session.blocks[blockIndex] === 'number')
+    .slice(0, SESSIONS_PER_BLOCK)
+    .map((session) => ({ rpe: session.blocks[blockIndex], date: session.date }));
+}
+
+// dentro de generateSheet:
+for (const item of template.items) {
+  const blockIndex = blocksSeen.get(item.exerciseId) ?? 0;
+  blocksSeen.set(item.exerciseId, blockIndex + 1);
+
+  if (!historyByExercise.has(item.exerciseId)) {
+    historyByExercise.set(item.exerciseId, await findExerciseHistory(studentId, item.exerciseId, date));
+  }
+  const recentLogs = recentLogsForBlock(historyByExercise.get(item.exerciseId), blockIndex);
+  // ...adjustItem(...)
+}
 ```
 
-- `requireRole('COACH', 'ADMIN')`: el alumno queda afuera con 403 antes de tocar la base.
-- `profile?.coachId !== req.user.id`: si el perfil no existe, `profile?.coachId` es `undefined` y
-  también da 403. Al profesor no le decimos "no existe" para que no pueda descubrir ids probando.
-- El admin sí recibe 404: puede ver todo, no hay nada que esconderle.
-- `generateSheet` devuelve `null` si no hay plantilla: es un estado del alumno que impide la acción
-  (409), no un error del cliente (400) ni del servidor (500).
-- **No** preguntamos antes si ya existe una planilla ese día. El índice único `(studentId, date)` lo
-  decide en el `INSERT` y Prisma lanza P2002; así no hay carrera entre dos generaciones simultáneas
-  (por ejemplo, el profesor tocando el botón justo cuando corre el cron).
+- `orderBy: [{ sheet: { date: 'desc' } }, { order: 'asc' }]`: primero los días más recientes y,
+  dentro de cada día, los bloques en el orden en que se levantaron. De ese orden depende saber cuál
+  es el bloque 0 y cuál el 1.
+- `log: { select: { rpe: true } }`: desde J6 la relación es 1 a 1, así que `log` es un objeto o
+  `null` (antes era un array `logs`). `null` = el alumno no cargó el RPE de ese bloque.
+- No hay `take`: no se puede pedir "las últimas 3 sesiones" contando filas, porque un día puede
+  tener uno o dos bloques del ejercicio. Trae todo el historial del ejercicio (TD-45).
+- `new Map()` y no un objeto: un `Map` recorre sus claves en el orden en que se insertaron, y
+  como las filas ya vienen por fecha descendente, las sesiones quedan de la más nueva a la más vieja.
+- `blocks.push(...)`: el primer ítem del ejercicio en ese día queda en la posición 0, el segundo en
+  la 1. Es el "número de bloque".
+- `typeof session.blocks[blockIndex] === 'number'`: descarta tanto el `undefined` (ese día no hubo
+  segundo bloque) como el `null` (hubo, pero no se registró). Ninguno de los dos dice nada del RPE.
+- `.slice(0, SESSIONS_PER_BLOCK)`: 3 sesiones alcanzan para las dos reglas (el promedio mira 2, la
+  descarga 3).
+- `blocksSeen`: al recorrer la plantilla se cuenta cuántas veces apareció cada ejercicio; el
+  segundo ítem de sentadilla recibe `blockIndex = 1`.
+- `historyByExercise`: guarda el historial ya consultado. Los dos bloques de sentadilla comparten
+  una sola consulta, así que son N consultas por **ejercicio**, no por ítem.
+- El test "ajusta por separado dos bloques del mismo ejercicio" demuestra por qué importa: con el
+  bloque pesado a RPE 6 y el liviano a RPE 9 (objetivo 8), mezclados darían 7,5, en rango, y los dos
+  sumarían una repetición. Separados, el pesado sube a 105 kg y el liviano baja a 75 kg.
 
 ### 4. El cron: "mañana" en Argentina y un error por alumno
 
@@ -379,10 +438,10 @@ npm test
 
 ```
  Test Files  4 passed (4)
-      Tests  26 passed (26)
+      Tests  27 passed (27)
 ```
 
-La primera vez vas a ver `PostgreSQL database gymflow_test created` y las 6 migraciones aplicándose;
+La primera vez vas a ver `PostgreSQL database gymflow_test created` y las 7 migraciones aplicándose;
 las siguientes, `No pending migrations to apply`.
 
 ### Generación a mano
@@ -396,7 +455,7 @@ STUDENT=$(curl -s localhost:3000/auth/login -H 'Content-Type: application/json' 
   -d '{"email":"student2@gymflow.dev","password":"Gymflow123!"}' | node -pe "JSON.parse(require('fs').readFileSync(0)).user.id")
 
 curl -s -X POST localhost:3000/students/$STUDENT/sheets/generate \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"date":"2026-12-16"}'
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"date":"2026-12-21"}'
 ```
 
 Respuestas que se verificaron:
@@ -415,16 +474,19 @@ Respuestas que se verificaron:
 node --env-file=.env --input-type=module -e "
 import { runNightlyGeneration } from './src/jobs/nightlyGeneration.js';
 import prisma from './src/db.js';
-console.log(await runNightlyGeneration(new Date('2026-12-16T01:59:00Z')));
+console.log(await runNightlyGeneration(new Date('2026-12-22T01:59:00Z')));
 await prisma.\$disconnect();"
 ```
 
-01:59 UTC del 16 son las 22:59 del 15 en Argentina, así que genera para el 16 (miércoles). Con
-student2 ya generado a mano:
+01:59 UTC del 22 son las 22:59 del 21 en Argentina, así que genera para el 22 (martes). Ese día
+entrenan student1, student2, student4 y student5:
 
 ```
-[cron] Nightly generation for 2026-12-16 (WED): 3 created, 1 skipped, 0 failed
+[cron] Nightly generation for 2026-12-22 (TUE): 4 created, 0 skipped, 0 failed
 ```
+
+Si corrés lo mismo dos veces, la segunda da `0 created, 4 skipped`: el índice único frena los
+duplicados y el cron los cuenta como salteados.
 
 Al arrancar `npm run dev` se ve `[cron] Nightly sheet generation scheduled: "0 23 * * *"
 (America/Argentina/Buenos_Aires)`; con `CRON_ENABLED=false` esa línea no aparece.
@@ -481,7 +543,7 @@ la ruta solo traduce el error P2002 a un 409.
 
 **5. ¿Qué significa que la generación sea "síncrona dentro del request" y cuándo dejaría de ser
 aceptable?**
-Que el cliente espera a que se lea la plantilla, se consulten las series de cada ejercicio, se calcule
+Que el cliente espera a que se lea la plantilla, se consulte el historial de cada ejercicio, se calcule
 y se inserte, y recién ahí recibe la respuesta. No bloquea el event loop (todo es `await`), pero
 retiene la conexión HTTP y una conexión a la base durante todo ese tiempo. Deja de ser aceptable cuando
 el trabajo tarda: muchos ítems, mucho historial o, sobre todo, una llamada a un modelo de IA que tarda

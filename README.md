@@ -40,7 +40,7 @@ npm install            # dependencias (y genera el cliente de Prisma)
 cp .env.example .env   # y generá un JWT_SECRET propio (el comando está en el archivo)
 npm run db:up          # Postgres 17 en Docker; espera a que acepte conexiones
 npm run db:migrate     # aplica las migraciones a la base gymflow y genera el cliente de Prisma
-npm run db:seed        # ejercicios, usuarios, perfiles, planillas y series con RPE de prueba
+npm run db:seed        # ejercicios, usuarios, perfiles, planillas y RPE registrado de prueba
 npm run dev            # API en http://localhost:3000 (se reinicia sola al guardar)
 ```
 
@@ -84,7 +84,11 @@ Todos los usuarios tienen la contraseña **`Gymflow123!`**.
 | `student3@gymflow.dev` | `STUDENT` | Pérdida de grasa, principiante. **RPE 1 punto por encima**: al generar, baja el peso |
 | `student4@gymflow.dev` … `student6@gymflow.dev` | `STUDENT` | RPE en rango |
 
-Cada alumno tiene perfil y planillas aprobadas de las últimas 4 semanas, con series registradas.
+Cada alumno tiene perfil y planillas aprobadas de las últimas 4 semanas, con un RPE registrado por
+ítem. La última planilla de cada alumno queda sin registrar, para poder probar
+`POST /sheet-items/:id/logs`. En las rutinas de fuerza (sentadilla) y de hipertrofia (press de banca)
+hay ejercicios que se repiten el mismo día con dos pesos: primero el bloque pesado y después el
+liviano. La generación ajusta cada bloque por separado.
 
 Para usar la API: `POST /auth/login` con email y contraseña devuelve un `token`; mandalo en cada
 request con el header `Authorization: Bearer <token>`.
@@ -117,8 +121,8 @@ request con el header `Authorization: Bearer <token>`.
 | `GET /sheets/:id` | Pertenencia | Una planilla con sus ítems |
 | `GET /students/:id/sheets?from=&to=` | Pertenencia | Planillas del alumno en un rango |
 | `POST /students/:id/sheets/generate` | COACH del alumno, ADMIN | Genera la planilla de `date` a partir de la última aprobada y el RPE (`AI`, `PENDING_REVIEW`) |
-| `POST /sheet-items/:id/logs` | STUDENT dueño | Registra una serie con su RPE |
-| `GET /students/:id/logs?exerciseId=&from=&to=` | Pertenencia | Historial de series |
+| `POST /sheet-items/:id/logs` | STUDENT dueño | Registra el RPE de un ítem (uno por ítem; repetirlo da 409) |
+| `GET /students/:id/logs?exerciseId=&from=&to=` | Pertenencia | Historial de RPE, con lo planificado de cada ítem |
 | `GET /students/:id/rpe-summary` | Pertenencia | RPE promedio por ejercicio |
 
 ## Scripts

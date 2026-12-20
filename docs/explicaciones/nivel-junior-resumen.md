@@ -10,10 +10,12 @@ del nivel semi-senior, que va a refactorizar todo esto.
 
 1. Un **admin** crea profesores y les asigna alumnos.
 2. Cada **alumno** se registra, carga su perfil (objetivo, nivel, días de entrenamiento) y, cuando
-   entrena, registra cada serie con su **RPE** real.
+   entrena, registra el **RPE** real de cada ítem de la planilla (un número por bloque de ejercicio +
+   peso, no uno por serie).
 3. El **profesor** arma planillas a mano (J5) o, desde J7, el **sistema las genera**: copia la última
-   planilla aprobada y ajusta cada ejercicio según el RPE de las últimas sesiones (sube peso si fue
+   planilla aprobada y ajusta cada bloque según su RPE en las últimas sesiones (sube peso si fue
    fácil, baja si fue difícil, suma una repetición si estuvo en rango, descarga si viene fundido).
+   Si un ejercicio se hace con dos pesos el mismo día, cada bloque se ajusta por separado.
 4. Todas las noches a las 23:00 (hora de Argentina) un cron genera la planilla del día siguiente de
    cada alumno que entrena.
 5. El profesor **aprueba** (con o sin cambios) o **rechaza** cada planilla, y `GET /coaches/me/stats`
@@ -71,8 +73,8 @@ compartirse:
 User ─1:1─ StudentProfile ─N:1─ User (coach)
   │
   └─1:N─ DailySheet (una por alumno y día; DRAFT → PENDING_REVIEW → APPROVED | REJECTED; source AI | COACH)
-             └─1:N─ SheetItem (lo planificado: series, reps, peso, RPE objetivo) ─N:1─ Exercise
-                        └─1:N─ ExerciseLog (lo realizado: una fila por serie, con RPE real)
+             └─1:N─ SheetItem (un bloque: ejercicio + series, reps, peso, RPE objetivo, orden) ─N:1─ Exercise
+                        └─1:1─ ExerciseLog (el RPE real de ese bloque; sheet_item_id único)
 ```
 
 ### Recorrido de los prompts
@@ -84,13 +86,17 @@ User ─1:1─ StudentProfile ─N:1─ User (coach)
 | J3 | Usuarios con bcrypt, login con JWT, roles y `requireRole` |
 | J4 | Perfil del alumno, asignación de profesor, paginación, regla de pertenencia |
 | J5 | Planillas diarias con ítems y su ciclo de aprobación |
-| J6 | Registro de series con RPE, CHECK constraints, resumen con N+1 a propósito |
-| J7 | Reglas de progresión, generación por endpoint y por cron, estadísticas, tests |
+| J6 | Registro de RPE (revisado: uno por bloque y no por serie), CHECK constraints, resumen con N+1 a propósito |
+| J7 | Reglas de progresión, generación por endpoint y por cron (emparejando bloque con bloque), estadísticas, tests |
 
 ## Todas las deudas técnicas, por gravedad
 
 El detalle de cada una está en [`docs/deuda-tecnica.md`](../deuda-tecnica.md). Acá están agrupadas por
 cuánto daño pueden hacer en producción.
+
+Ya resueltas dentro del nivel: **TD-39** (series duplicadas: desde la revisión de J6 hay un único
+registro de RPE por ítem, garantizado por un índice único) y la mitad de **TD-01** (hay tests; falta
+el linter).
 
 ### Crítica — seguridad o pérdida/corrupción de datos
 
@@ -102,20 +108,19 @@ cuánto daño pueden hacer en producción.
 | TD-16 | JWT de 7 días sin revocación: no hay logout real ni forma de cortar un token robado. |
 | TD-19 | El rol vive en el token: a quien le quitan permisos los sigue teniendo hasta que vence. |
 | TD-23 | La regla de pertenencia está copiada ruta por ruta: olvidarla una vez abre un IDOR. |
-| TD-42 | Cron dentro de la API: corre duplicado con varias instancias y se pierde si el proceso se reinicia, sin que nadie se entere. |
+| TD-43 | Cron dentro de la API: corre duplicado con varias instancias y se pierde si el proceso se reinicia, sin que nadie se entere. |
 
 ### Alta — correctitud del producto u operación en producción
 
 | ID | Resumen |
 |----|---------|
 | TD-38 | Zona horaria: UTC en la API y Argentina en el cron; un alumno puede registrar series en la planilla de mañana. |
-| TD-39 | Series duplicadas posibles: un doble click distorsiona el RPE que usa la generación. |
-| TD-47 | Con pesos chicos, el ±5 % redondeado a 2,5 kg no cambia nada: el alumno nunca progresa en ese ejercicio. |
-| TD-46 | La plantilla es la última planilla: repite el mismo día de rutina y no usa el perfil ni los días de entrenamiento. |
+| TD-48 | Con pesos chicos, el ±5 % redondeado a 2,5 kg no cambia nada: el alumno nunca progresa en ese ejercicio. |
+| TD-47 | La plantilla es la última planilla: repite el mismo día de rutina y no usa el perfil ni los días de entrenamiento. |
 | TD-31 | `approvedWithoutChanges` es `false` aunque los ítems mandados sean idénticos: la métrica clave puede quedar mal. |
-| TD-48 | Las estadísticas dependen del profesor actual del alumno y no tienen período. |
-| TD-41 | Generación síncrona dentro del request. |
-| TD-43 | `for` secuencial en el cron: con muchos alumnos, la corrida nocturna dura horas. |
+| TD-49 | Las estadísticas dependen del profesor actual del alumno y no tienen período. |
+| TD-42 | Generación síncrona dentro del request. |
+| TD-44 | `for` secuencial en el cron: con muchos alumnos, la corrida nocturna dura horas. |
 | TD-02, TD-12 | Sin manejador de errores centralizado: errores no capturados y JSON malformado responden HTML. |
 | TD-06, TD-14 | Sin *graceful shutdown*: se cortan requests en curso y quedan conexiones colgadas. |
 | TD-05, TD-20 | La configuración no se valida al arrancar (`PORT`, `JWT_SECRET`). |
@@ -126,7 +131,7 @@ cuánto daño pueden hacer en producción.
 
 | ID | Resumen |
 |----|---------|
-| TD-36, TD-44 | Patrón N+1 en el resumen de RPE y en la generación. |
+| TD-36, TD-45 | Patrón N+1 en el resumen de RPE y en la generación. |
 | TD-37 | Agregaciones en Node en vez de en SQL. |
 | TD-13, TD-32, TD-40 | Listados sin paginación ni límite de rango. |
 | TD-24 | Paginación por offset. |
@@ -141,9 +146,10 @@ cuánto daño pueden hacer en producción.
 | TD-11 | Prisma acoplado a las rutas: la lógica no se puede testear sin HTTP ni base. |
 | TD-30 | La máquina de estados de la planilla está repartida en cuatro rutas. |
 | TD-22, TD-26, TD-35 | Constantes, validaciones y helpers copiados entre archivos. |
+| TD-41 | Del entrenamiento solo queda el RPE de cada bloque: las reps y el peso reales no se guardan de forma estructurada. |
 | TD-27 | Reglas del perfil que solo valida la ruta (sin CHECK en la base). |
 | TD-33 | `weightKg` sale como string en el JSON. |
-| TD-01, TD-45, TD-49 | Sin linter; tests contra una base compartida y con cobertura mínima. |
+| TD-01, TD-46, TD-50 | Sin linter; tests contra una base compartida y con cobertura mínima. |
 
 ### Baja
 
