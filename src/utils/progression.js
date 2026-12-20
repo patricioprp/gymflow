@@ -1,8 +1,9 @@
 // Reglas de progresión de carga. Son funciones puras: reciben datos y devuelven datos, sin
 // tocar la base ni la hora actual. Por eso se pueden testear con objetos armados a mano.
 //
-// Un "log" es una serie registrada: { rpe, date }. `date` es el día de la planilla y
-// sirve para agrupar las series por sesión (un alumno tiene una sola planilla por día).
+// Un "log" es el RPE que el alumno registró para un bloque (ejercicio + peso) en una sesión:
+// { rpe, date }, con `date` = el día de la planilla. Quien llama pasa los logs del mismo bloque
+// en sesiones anteriores, así que hay uno por sesión.
 
 // Escalón de los discos: es lo mínimo que se puede sumar o sacar en la mayoría de las barras.
 const WEIGHT_STEP_KG = 2.5;
@@ -12,22 +13,12 @@ const DELOAD_SESSIONS = 3;
 const DELOAD_RPE = 9;
 const DELOAD_TARGET_RPE = 6;
 
-// Agrupa las series por día y devuelve el RPE promedio de cada sesión, de la más nueva a la
-// más vieja. Ordenamos acá adentro para no depender del orden en que vengan los logs.
-function sessionAverages(logs) {
-  const rpesByDay = new Map();
-
-  for (const log of logs) {
-    const day = new Date(log.date).getTime();
-    if (!rpesByDay.has(day)) {
-      rpesByDay.set(day, []);
-    }
-    rpesByDay.get(day).push(log.rpe);
-  }
-
-  return [...rpesByDay.entries()]
-    .sort(([dayA], [dayB]) => dayB - dayA)
-    .map(([, rpes]) => rpes.reduce((sum, rpe) => sum + rpe, 0) / rpes.length);
+// El RPE de cada sesión, de la más nueva a la más vieja. Ordenamos acá adentro para no depender
+// del orden en que vengan los logs. [...logs] copia el array: sort lo modifica en el lugar.
+function sessionRpes(logs) {
+  return [...logs]
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .map((log) => log.rpe);
 }
 
 // Aplica un porcentaje y redondea al escalón de 2,5 kg más cercano. El redondeo puede ir para
@@ -38,18 +29,17 @@ function changeWeight(weightKg, percent) {
   return percent > 0 ? Math.max(rounded, weightKg) : Math.min(rounded, weightKg);
 }
 
-// ¿Las últimas 3 sesiones fueron todas de RPE 9 o más? Se mira el promedio de cada sesión:
-// una sola serie a RPE 10 al final no alcanza para decir que el alumno está fundido.
+// ¿Las últimas 3 sesiones de este bloque fueron todas de RPE 9 o más?
 export function isDeloadNeeded(logs) {
-  const averages = sessionAverages(logs);
-  if (averages.length < DELOAD_SESSIONS) {
+  const rpes = sessionRpes(logs);
+  if (rpes.length < DELOAD_SESSIONS) {
     return false;
   }
-  return averages.slice(0, DELOAD_SESSIONS).every((average) => average >= DELOAD_RPE);
+  return rpes.slice(0, DELOAD_SESSIONS).every((rpe) => rpe >= DELOAD_RPE);
 }
 
-// Devuelve el ítem de la próxima planilla a partir del de la anterior y las series recientes
-// de ese ejercicio. No modifica `item`: arma un objeto nuevo.
+// Devuelve el ítem de la próxima planilla a partir del de la anterior y los RPE recientes de ese
+// mismo bloque. No modifica `item`: arma un objeto nuevo.
 export function adjustItem(item, recentLogs) {
   const next = { ...item };
 
@@ -68,9 +58,7 @@ export function adjustItem(item, recentLogs) {
     return next;
   }
 
-  // Promedio por sesión y después entre sesiones: así cada día pesa lo mismo, aunque uno
-  // haya tenido más series que otro.
-  const lastSessions = sessionAverages(recentLogs).slice(0, SESSIONS_TO_COMPARE);
+  const lastSessions = sessionRpes(recentLogs).slice(0, SESSIONS_TO_COMPARE);
   const averageRpe = lastSessions.reduce((sum, rpe) => sum + rpe, 0) / lastSessions.length;
   const difference = averageRpe - item.targetRpe;
 

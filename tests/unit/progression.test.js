@@ -3,8 +3,8 @@ import { adjustItem, isDeloadNeeded } from '../../src/utils/progression.js';
 
 const item = { exerciseId: 'squat', sets: 4, reps: 8, weightKg: 100, targetRpe: 8 };
 
-// Arma las series de varias sesiones: sessions([6, 7]) = una serie a RPE 6 el día 1 y una
-// a RPE 7 el día 2. Alcanza con una serie por sesión porque las reglas miran promedios.
+// Arma el historial de un bloque: sessions([6, 7]) = RPE 6 el día 1 y RPE 7 el día 2 (un
+// registro por sesión, como guarda la base desde la revisión de J6).
 function sessions(rpes) {
   return rpes.map((rpe, index) => ({ rpe, date: new Date(Date.UTC(2026, 11, index + 1)) }));
 }
@@ -91,10 +91,9 @@ describe('isDeloadNeeded', () => {
     expect(isDeloadNeeded([])).toBe(false);
   });
 
-  it('agrupa por sesión: varias series del mismo día cuentan como una', () => {
-    const day = (d) => new Date(Date.UTC(2026, 11, d));
-    // Seis series a RPE 10, pero en solo 2 días: no hay 3 sesiones.
-    const logs = [1, 1, 1, 2, 2, 2].map((d) => ({ rpe: 10, date: day(d) }));
-    expect(isDeloadNeeded(logs)).toBe(false);
+  it('mira las 3 sesiones más recientes aunque los logs vengan desordenados', () => {
+    // La más vieja (día 1, RPE 6) queda afuera; las tres últimas son 9, 10 y 9.
+    const logs = sessions([6, 9, 10, 9]).reverse();
+    expect(isDeloadNeeded(logs)).toBe(true);
   });
 });

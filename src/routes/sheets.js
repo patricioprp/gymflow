@@ -379,7 +379,7 @@ router.post('/students/:id/sheets/generate', auth, requireRole('COACH', 'ADMIN')
       return res.status(404).json({ error: 'Student not found' });
     }
 
-    // DEUDA A PROPÓSITO (TD-41): todo el cálculo corre dentro del request. El cliente queda
+    // DEUDA A PROPÓSITO (TD-42): todo el cálculo corre dentro del request. El cliente queda
     // esperando mientras se hacen una consulta por ítem y el insert.
     const sheet = await generateSheet(id, sheetDate);
 

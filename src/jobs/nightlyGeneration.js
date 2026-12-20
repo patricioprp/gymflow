@@ -34,7 +34,7 @@ export async function runNightlyGeneration(now = new Date()) {
 
   const result = { date: day, created: 0, skipped: 0, failed: 0 };
 
-  // DEUDA A PROPÓSITO (TD-43): un alumno detrás de otro. Con 1000 alumnos, el último espera
+  // DEUDA A PROPÓSITO (TD-44): un alumno detrás de otro. Con 1000 alumnos, el último espera
   // a que terminen los 999 anteriores.
   for (const { userId } of profiles) {
     // try/catch por alumno: si uno falla, los demás igual tienen que recibir su planilla.
@@ -64,7 +64,7 @@ export async function runNightlyGeneration(now = new Date()) {
   return result;
 }
 
-// DEUDA A PROPÓSITO (TD-42): el cron vive dentro del proceso de la API. Si hay dos
+// DEUDA A PROPÓSITO (TD-43): el cron vive dentro del proceso de la API. Si hay dos
 // instancias corre dos veces, y si el proceso está caído o reiniciando a las 23, ese día no corre.
 export function startNightlyGeneration() {
   cron.schedule(

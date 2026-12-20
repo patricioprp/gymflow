@@ -4,7 +4,7 @@ import app from '../../src/app.js';
 import { prisma, resetDb } from '../helpers/db.js';
 import { createUser, createStudent, loginAs } from '../helpers/factories.js';
 
-// Crea una planilla aprobada con una serie registrada por ítem, al RPE que se indique.
+// Crea una planilla aprobada con el RPE registrado de cada ítem (uno por ítem, como en J6).
 async function createApprovedSheetWithLogs(studentId, date, items) {
   const sheet = await prisma.dailySheet.create({
     data: {
@@ -28,13 +28,7 @@ async function createApprovedSheetWithLogs(studentId, date, items) {
   });
 
   await prisma.exerciseLog.createMany({
-    data: sheet.items.map((item, index) => ({
-      sheetItemId: item.id,
-      setNumber: 1,
-      reps: 8,
-      weightKg: item.weightKg,
-      rpe: items[index].rpe,
-    })),
+    data: sheet.items.map((item, index) => ({ sheetItemId: item.id, rpe: items[index].rpe })),
   });
 }
 
@@ -87,6 +81,30 @@ describe('POST /students/:id/sheets/generate', () => {
     // Las reglas de peso no tocan las repeticiones ni el RPE objetivo.
     expect(benchItem.reps).toBe(8);
     expect(squatItem.targetRpe).toBe(8);
+  });
+
+  it('ajusta por separado dos bloques del mismo ejercicio (dos pesos el mismo día)', async () => {
+    const other = await createStudent(coach.id);
+    // Sentadilla pesada fácil (RPE 6) y después liviana difícil (RPE 9), objetivo 8 en las dos.
+    for (const date of ['2026-12-07', '2026-12-09']) {
+      await createApprovedSheetWithLogs(other.id, date, [
+        { exerciseId: squat.id, weightKg: 100, rpe: 6 },
+        { exerciseId: squat.id, weightKg: 80, rpe: 9 },
+      ]);
+    }
+
+    const res = await request(app)
+      .post(`/students/${other.id}/sheets/generate`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ date: '2026-12-11' });
+
+    expect(res.status).toBe(201);
+    const [heavy, light] = res.body.items;
+    // Si se mezclaran, el promedio daría 7.5 (en rango) y los dos quedarían igual con +1 rep.
+    expect(heavy.order).toBe(1);
+    expect(Number(heavy.weightKg)).toBe(105); // fácil: 100 + 5%
+    expect(light.order).toBe(2);
+    expect(Number(light.weightKg)).toBe(75); // difícil: 80 - 5% = 76 → 75
   });
 
   it('responde 409 si ya hay una planilla ese día', async () => {
